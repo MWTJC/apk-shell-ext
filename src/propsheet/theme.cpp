@@ -18,16 +18,36 @@ HFONT CreateHostFont(HWND host, int dpi, LONG weight) {
   if (!have_logfont) {
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
-    if (::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0)) {
+    // 只有回退路径要自己缩：优先用 SystemParametersInfoForDpi（直接给目标 DPI 下的量），
+    // 老系统上退回 SPI_GETNONCLIENTMETRICS + MulDiv。
+    bool ok = false;
+    using SpiForDpiFn = BOOL(WINAPI*)(UINT, UINT, PVOID, UINT, UINT);
+    static auto spi_for_dpi = reinterpret_cast<SpiForDpiFn>(
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "SystemParametersInfoForDpi"));
+    if (spi_for_dpi != nullptr && dpi > 0) {
+      ok = spi_for_dpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0,
+                       static_cast<UINT>(dpi)) != FALSE;
+    }
+    if (!ok) {
+      ok = ::SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0) != FALSE;
+      if (ok && dpi > 0) {
+        metrics.lfMessageFont.lfHeight = ::MulDiv(metrics.lfMessageFont.lfHeight, dpi, 96);
+      }
+    }
+    if (ok) {
       logfont = metrics.lfMessageFont;
       have_logfont = true;
     }
   }
   if (!have_logfont) return static_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
 
-  if (dpi > 0) logfont.lfHeight = ::MulDiv(logfont.lfHeight, dpi, 96);
+  // 宿主给的 LOGFONT 已经是当前 DPI 的像素高度（属性表由 explorer 按显示器 DPI 建，
+  // 168 DPI 上是 -21）。这里**不能再乘一次 dpi/96**：那会得到 -37 的字，而行高只有
+  // Scale(18, dpi) = 31 px，标题行被裁、按钮文字被裁（R-0024）。
   logfont.lfWeight = weight;
   HFONT created = ::CreateFontIndirectW(&logfont);
+  DebugLogf(L"propsheet: font dpi=%d height=%d weight=%d", dpi, logfont.lfHeight,
+            static_cast<int>(weight));
   return created != nullptr ? created : static_cast<HFONT>(::GetStockObject(DEFAULT_GUI_FONT));
 }
 
