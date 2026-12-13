@@ -60,6 +60,7 @@ function OwnedRegistryPaths {
     foreach ($ext in $Exts) {
         $paths += Join-Path $Classes ('.' + $ext + '\ShellEx\' + $ThumbHandlerId)
         $paths += Join-Path $Classes ('.' + $ext + '\shellex\PropertySheetHandlers\ApkInfo')
+        $paths += Join-Path $Classes ('SystemFileAssociations\.' + $ext + '\shellex\PropertySheetHandlers\ApkInfo')
         $paths += Join-Path $Classes ('.' + $ext + '\DefaultIcon')
         $paths += Join-Path $Classes ('CLSID\' + $ThumbClsid)
         $paths += Join-Path $Classes ('CLSID\' + $PropClsid)
@@ -169,12 +170,18 @@ switch ($Phase) {
                 } elseif ($value -eq $ThumbClsid) {
                     $problems += ".$ext thumbnail handler registered although thumb was not requested"
                 }
-                $propKey = Join-Path $Classes ('.' + $ext + '\shellex\PropertySheetHandlers\ApkInfo')
-                $value = (Get-ItemProperty -LiteralPath $propKey -ErrorAction SilentlyContinue).'(default)'
-                if ($Features -contains 'prop') {
-                    if ($value -ne $PropClsid) { $problems += ".$ext property page handler missing" }
-                } elseif ($value -eq $PropClsid) {
-                    $problems += ".$ext property page handler registered although prop was not requested"
+                # Both registration locations are required (ADR-0012): the extension key works
+                # only while the type has no ProgID; SystemFileAssociations is what keeps the
+                # page alive after the user picks a default app for .apk.
+                foreach ($propKey in @(
+                        (Join-Path $Classes ('.' + $ext + '\shellex\PropertySheetHandlers\ApkInfo')),
+                        (Join-Path $Classes ('SystemFileAssociations\.' + $ext + '\shellex\PropertySheetHandlers\ApkInfo')))) {
+                    $value = (Get-ItemProperty -LiteralPath $propKey -ErrorAction SilentlyContinue).'(default)'
+                    if ($Features -contains 'prop') {
+                        if ($value -ne $PropClsid) { $problems += "property page handler missing: $propKey" }
+                    } elseif ($value -eq $PropClsid) {
+                        $problems += "property page handler registered although prop was not requested: $propKey"
+                    }
                 }
                 $iconKey = Join-Path $Classes ('.' + $ext + '\DefaultIcon')
                 $icon = (Get-ItemProperty -LiteralPath $iconKey -ErrorAction SilentlyContinue).'(default)'

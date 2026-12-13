@@ -227,9 +227,23 @@ bool IsOurIconValue(const std::wstring& value, const wchar_t* ext) {
 struct ExtFeature {
   bool thumb_on = false;         // ShellEx\{E357FCCD} 指向我们的 CLSID
   bool icon_on = false;          // DefaultIcon 指向安装目录里的 ico
+  bool prop_ext = false;         // .<ext>\shellex\PropertySheetHandlers\ApkInfo 指向我们的 CLSID
+  bool prop_sf = false;          // SystemFileAssociations\.<ext>\shellex\...（有 ProgID 时唯一生效）
+  std::wstring progid;           // .<ext> 的默认值；非空 = 这个类型已经关联到某个 ProgID
   std::wstring thumb_owner;      // 非空 = 被别人占着（值内容）
   std::wstring icon_owner;
 };
+
+// 属性页的两处登记位置（ADR-0012）。sf_assoc = SystemFileAssociations 那一处。
+std::wstring PropSheetKey(const wchar_t* ext, bool sf_assoc) {
+  std::wstring key = L"Software\\Classes\\";
+  if (sf_assoc) key += L"SystemFileAssociations\\";
+  key += L".";
+  key += ext;
+  key += L"\\shellex\\PropertySheetHandlers\\";
+  key += kPropHandlerName;
+  return key;
+}
 
 void ProbeExtension(const wchar_t* ext, ExtFeature* out) {
   const std::wstring base = std::wstring(L"Software\\Classes\\.") + ext;
@@ -253,8 +267,17 @@ void ProbeExtension(const wchar_t* ext, ExtFeature* out) {
       out->icon_owner = value;
     }
   }
+  // 属性页在两处登记（ADR-0012）：扩展名键 + SystemFileAssociations。
+  const std::wstring prop_ext_key = PropSheetKey(ext, false);
+  const std::wstring prop_sf_key = PropSheetKey(ext, true);
+  out->prop_ext = ReadStringNamed(HKEY_CURRENT_USER, prop_ext_key, nullptr, &value) ||
+                  ReadStringNamed(HKEY_LOCAL_MACHINE, prop_ext_key, nullptr, &value);
+  out->prop_sf = ReadStringNamed(HKEY_CURRENT_USER, prop_sf_key, nullptr, &value) ||
+                 ReadStringNamed(HKEY_LOCAL_MACHINE, prop_sf_key, nullptr, &value);
+  // 扩展名的默认值非空 = 这个类型已经有关联的 ProgID（那种情况下只有 SFAssoc 那处被调用）
+  ReadString(HKEY_CURRENT_USER, base, &out->progid);
+  if (out->progid.empty()) ReadString(HKEY_LOCAL_MACHINE, base, &out->progid);
 }
-
 
 std::wstring Join(const std::wstring& dir, const wchar_t* leaf) {
   if (dir.empty()) return leaf;
@@ -292,21 +315,40 @@ int RunStatusCommand() {
   Print(L"  用户目录：%ls（%ls）\n", user_dir.c_str(), present(user_dir));
   Print(L"  整机目录：%ls（%ls）\n", machine_dir.c_str(), present(machine_dir));
 
+  unsigned prop_ext_on = 0;
+  unsigned prop_sf_on = 0;
+  std::wstring prop_at_risk;
   for (const auto& ext : kExtensions) {
-    std::wstring thumb, thumb_machine, prop, prop_machine, icon;
+    std::wstring thumb, thumb_machine, icon;
     std::wstring key = ClassesKey(L".");
     key += ext;
     const bool user_thumb = ReadString(HKEY_CURRENT_USER, key + L"\\ShellEx\\" + kThumbHandlerId, &thumb);
     const bool machine_thumb =
         ReadString(HKEY_LOCAL_MACHINE, key + L"\\ShellEx\\" + kThumbHandlerId, &thumb_machine);
-    const std::wstring prop_key = key + L"\\shellex\\PropertySheetHandlers\\" + kPropHandlerName;
-    const bool user_prop = ReadString(HKEY_CURRENT_USER, prop_key, &prop);
-    const bool machine_prop = ReadString(HKEY_LOCAL_MACHINE, prop_key, &prop_machine);
     const bool user_icon = ReadString(HKEY_CURRENT_USER, key + L"\\DefaultIcon", &icon);
+    ExtFeature f;
+    ProbeExtension(ext, &f);
+    if (f.prop_ext) ++prop_ext_on;
+    if (f.prop_sf) ++prop_sf_on;
     Print(L"  .%-5ls thumb=%ls prop=%ls\n", ext,
           user_thumb ? L"用户" : (machine_thumb ? L"整机" : L"-"),
-          user_prop ? L"用户" : (machine_prop ? L"整机" : L"-"));
+          (f.prop_ext || f.prop_sf) ? L"有" : L"-");
     if (user_icon) Print(L"          icon=%ls\n", icon.c_str());
+    // 有 ProgID 而缺 SystemFileAssociations：Windows 只按 ProgID 找属性页 handler，这一页会被静默跳过
+    if (!f.progid.empty() && !f.prop_sf) {
+      prop_at_risk += L"    .";
+      prop_at_risk += ext;
+      prop_at_risk += L"   已关联 "; 
+      prop_at_risk += f.progid;
+      prop_at_risk += L"\n";
+    }
+  }
+  Print(L"  属性页注册：扩展名键 %u/5 · SystemFileAssociations %u/5（后者在有 ProgID 时才生效）\n",
+        prop_ext_on, prop_sf_on);
+  if (!prop_at_risk.empty()) {
+    Print(L"  属性页会缺失：下列类型已经关联到 ProgID，却没有 SystemFileAssociations 注册\n");
+    Print(L"%ls", prop_at_risk.c_str());
+    Print(L"            补一条 SystemFileAssociations 注册（重装，或用 apkinfo --status 提示的键）即可，见 ADR-0012\n");
   }
 
   // 属性页只按扩展名注册（ADR-0002）。全域（`*`）上的残留会让每个文件都多一页，属调试残渣，
@@ -482,12 +524,16 @@ bool ReleaseIcon(const std::wstring& subkey, const wchar_t* ext, std::wstring* o
 void PrintFeatureStatus() {
   unsigned thumb_on = 0;
   unsigned icon_on = 0;
+  unsigned prop_ext_on = 0;
+  unsigned prop_sf_on = 0;
   std::wstring lines;
   for (const auto& ext : kExtensions) {
     ExtFeature f;
     ProbeExtension(ext, &f);
     if (f.thumb_on) ++thumb_on;
     if (f.icon_on) ++icon_on;
+    if (f.prop_ext) ++prop_ext_on;
+    if (f.prop_sf) ++prop_sf_on;
     lines += L"  .";
     lines += ext;
     for (size_t i = wcslen(ext); i < 6; ++i) lines += L' ';
@@ -497,7 +543,8 @@ void PrintFeatureStatus() {
                        : (f.icon_owner.empty() ? L"  icon=关" : L"  icon=其他程序");
     lines += L"\n";
   }
-  Print(L"[features] thumb=%u/5 icon=%u/5 prop=5/5（核心功能，不可关）\n", thumb_on, icon_on);
+  Print(L"[features] thumb=%u/5 icon=%u/5 prop=%u/5 sf=%u/5（属性页核心功能，不可关；sf = SystemFileAssociations）\n",
+        thumb_on, icon_on, prop_ext_on, prop_sf_on);
   Print(L"%ls", lines.c_str());
 }
 

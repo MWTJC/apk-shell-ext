@@ -113,6 +113,43 @@ Root: HKA; Subkey: "Software\Classes\CLSID\{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B0
 Root: HKA; Subkey: "Software\Classes\CLSID\{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}\InprocServer32"; ValueType: string; \
     ValueName: "ThreadingModel"; ValueData: "Apartment"; Flags: uninsdeletevalue
 
+; ---- 卸载时把空壳父键也带走（标记值法，ADR-0012 修订段）
+; Inno 的 uninsdeletekeyifempty 只对"写过值的条目"生效：纯建键的条目在卸载时根本不参与
+; 删除，所以旧版卸载后 `.<ext>\shellex\PropertySheetHandlers` 这类空壳键一直留着。
+; 这里给每层父键放一个标记值，卸载时先删值、键空了再删键；条目按反序执行，孩子先消失。
+; 标记值名带产品名，肉眼可在注册表里认出归属；用户改别的程序时它不会被用到。
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apk"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apk\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apk\ShellEx"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apk\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apk\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apk\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.xapk"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.xapk\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.xapk\ShellEx"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.xapk\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.xapk\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.xapk\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apks"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apks\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apks\ShellEx"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apks\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apks\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apks\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apkm"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apkm\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apkm\ShellEx"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.apkm\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apkm\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apkm\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hap"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.hap\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.hap\ShellEx"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.hap\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hap\shellex"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hap\shellex\PropertySheetHandlers"; ValueType: string; ValueName: "apk-shell-ext"; ValueData: "1"; Flags: uninsdeletevalue uninsdeletekeyifempty
+
 ; ---- 缩略图 handler（每个扩展名一个 ShellEx 键）
 ; Tasks: thumb  = 安装界面里可以关掉这一项（ADR-0008）
 ; Check: AllowThumb = 关掉或探测到"别人已经占了缩略图"时整套跳过（跳过就不写、卸载也不碰）
@@ -146,6 +183,28 @@ Root: HKA; Subkey: "Software\Classes\.apkm\shellex\PropertySheetHandlers\ApkInfo
     ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
     Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.hap\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
+    ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+
+; ---- 属性页 handler：第二处注册（SystemFileAssociations）
+; Windows 是按**文件类型的 ProgID** 找属性页 handler 的。这些扩展名一旦有了 ProgID
+; （用户给 .apk 指定了"默认打开方式"，或某个 APK 工具自己建了 `apk_auto_file` 之类），
+; 只写在扩展名键上的 PropertySheetHandlers 就不再被调用：「安装包信息」这一页静默消失，
+; 图标（DefaultIcon 有回落）与缩略图看不出异常。见 ADR-0012 与 verification.md R-0023。
+; SystemFileAssociations 与 ProgID 并存；两处同时注册时也**只出一页**（实测 2026-12-13）。
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apk\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
+    ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.xapk\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
+    ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apks\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
+    ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.apkm\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
+    ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
+    Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hap\shellex\PropertySheetHandlers\ApkInfo"; ValueType: string; \
     ValueName: ""; ValueData: "{{A7C4E1B0-5E8D-4C3A-9F2B-6D1C8E4A7B02}"; \
     Flags: uninsdeletevalue uninsdeletekeyifempty
 

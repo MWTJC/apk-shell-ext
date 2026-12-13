@@ -6,6 +6,11 @@
     Writes exactly the keys described in docs/architecture.md section 4 and nothing else:
       HKCR\.<ext>\ShellEx\{E357FCCD-A995-4576-B01F-234630154E96} = <ThumbCLSID>
       HKCR\CLSID\{ThumbCLSID}\InprocServer32                     = apkthumb.dll, Apartment
+      HKCR\.<ext>\shellex\PropertySheetHandlers\ApkInfo          = <PropCLSID>
+      HKCR\SystemFileAssociations\.<ext>\shellex\...\ApkInfo     = <PropCLSID>
+        (the second one is not redundant: Windows resolves property-sheet handlers on the file
+         type's ProgID, so an extension-only registration disappears once the type gets one.
+         See docs/adr/0012-propsheet-systemfileassociations.md.)
     Extensions default to apk + the multi-APK containers (xapk/apks/apkm, M4a).
     Pass -Extensions 'apk' to register only the plain extension.
     A JSON backup of every value we touch is written to
@@ -241,23 +246,24 @@ function Uninstall-Handler {
         }
     }
 
-    # Property sheet keys (belt and braces; the backup restore above usually did it already)
+    # Property sheet keys, both locations (belt and braces; the backup restore above usually did
+    # it already). Empty parents are unwound level by level; a parent that still holds another
+    # program's handler is left alone.
     if ($Feature -ne 'Thumb') {
         foreach ($ext in $Extensions) {
-            $propKey = Join-Path $ClassesRoot ('.' + $ext + '\shellex\PropertySheetHandlers\' + $PropHandlerName)
-            if (Test-Path -LiteralPath $propKey) {
-                Remove-Item -LiteralPath $propKey -Recurse -Force
-                Write-Host "[uninstall] removed $propKey"
-            }
-            $handlersKey = Join-Path $ClassesRoot ('.' + $ext + '\shellex\PropertySheetHandlers')
-            if (Test-Path -LiteralPath $handlersKey) {
-                $left = @(Get-ChildItem -LiteralPath $handlersKey -ErrorAction SilentlyContinue)
-                if ($left.Count -eq 0) { Remove-Item -LiteralPath $handlersKey -Force }
-            }
-            $shellExKey = Join-Path $ClassesRoot ('.' + $ext + '\shellex')
-            if (Test-Path -LiteralPath $shellExKey) {
-                $left = @(Get-ChildItem -LiteralPath $shellExKey -ErrorAction SilentlyContinue)
-                if ($left.Count -eq 0) { Remove-Item -LiteralPath $shellExKey -Force }
+            foreach ($propKey in (PropSheetKeys $ext)) {
+                if (Test-Path -LiteralPath $propKey) {
+                    Remove-Item -LiteralPath $propKey -Recurse -Force
+                    Write-Host "[uninstall] removed $propKey"
+                }
+                $handlersKey = Split-Path -Parent $propKey
+                Remove-EmptyKey $handlersKey
+                Remove-EmptyKey (Split-Path -Parent $handlersKey)
+                if ($propKey -like '*\SystemFileAssociations\*') {
+                    $sfExtKey = Split-Path -Parent (Split-Path -Parent $propKey)
+                    Remove-EmptyKey $sfExtKey
+                    Remove-EmptyKey (Split-Path -Parent $sfExtKey)
+                }
             }
         }
         $propClsidKey = Join-Path $ClassesRoot ('CLSID\' + $PropClsid)
@@ -271,6 +277,30 @@ function Uninstall-Handler {
     Write-Host "[uninstall] done. Restart Explorer to drop the handler."
 }
 
+function PropSheetKeys([string]$Ext) {
+    # Two locations on purpose (ADR-0012). Windows resolves property-sheet handlers on the file
+    # type's ProgID: as soon as an extension has one (the user picked a "default app" for it),
+    # an extension-only registration stops being called and the page silently disappears.
+    # SystemFileAssociations coexists with a ProgID, and both together still give ONE page
+    # (measured 2026-12-13).
+    return @(
+        (Join-Path $ClassesRoot ('.' + $Ext + '\shellex\PropertySheetHandlers\' + $PropHandlerName)),
+        (Join-Path $ClassesRoot ('SystemFileAssociations\.' + $Ext + '\shellex\PropertySheetHandlers\' + $PropHandlerName))
+    )
+}
+
+function Remove-EmptyKey([string]$Path) {
+    # Drop a key only when nothing is left in it: another program's handler underneath stays.
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $kids = @(Get-ChildItem -LiteralPath $Path -ErrorAction SilentlyContinue)
+    if ($kids.Count -gt 0) { return }
+    $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($null -eq $item) { return }
+    if ($item.GetValueNames().Count -gt 0) { return }
+    Remove-Item -LiteralPath $Path -Force
+    Write-Host "[uninstall] removed empty $Path"
+}
+
 function Install-PropsheetHandler {
     if (-not (Test-Path -LiteralPath $PropDllPath)) {
         throw "apkprop.dll not found at $PropDllPath (run tools\build.cmd first, or pass -DllDir)"
@@ -278,12 +308,14 @@ function Install-PropsheetHandler {
     $dllFull = (Resolve-Path -LiteralPath $PropDllPath).Path
 
     foreach ($ext in $Extensions) {
-        $handlerKey = Join-Path $ClassesRoot ('.' + $ext + '\shellex\PropertySheetHandlers\' + $PropHandlerName)
-        $keyExisted = Test-Path -LiteralPath $handlerKey
-        $oldValue = Get-ValueOrDefault $handlerKey ''
-        Save-Backup @{ keyExisted = $keyExisted; path = $handlerKey; name = ''; oldValue = $oldValue; newValue = $PropClsid }
-        Ensure-Key $handlerKey
-        Set-ItemProperty -LiteralPath $handlerKey -Name '(default)' -Value $PropClsid
+        foreach ($handlerKey in (PropSheetKeys $ext)) {
+            $keyExisted = Test-Path -LiteralPath $handlerKey
+            $oldValue = Get-ValueOrDefault $handlerKey ''
+            Save-Backup @{ keyExisted = $keyExisted; path = $handlerKey; name = ''; oldValue = $oldValue; newValue = $PropClsid }
+            Ensure-Key $handlerKey
+            Set-ItemProperty -LiteralPath $handlerKey -Name '(default)' -Value $PropClsid
+            Write-Host "[install] $handlerKey -> $PropClsid"
+        }
     }
 
     $clsidKey = Join-Path $ClassesRoot ('CLSID\' + $PropClsid)
@@ -300,9 +332,6 @@ function Install-PropsheetHandler {
 
     Write-Host "[install] scope=$Scope"
     Write-Host "[install] $clsidKey -> $dllFull"
-    foreach ($ext in $Extensions) {
-        Write-Host "[install] .$ext shellex\PropertySheetHandlers\$PropHandlerName -> $PropClsid"
-    }
 }
 
 function Remove-GlobalRegistrations {
