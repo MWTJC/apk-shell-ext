@@ -83,9 +83,10 @@ python tests\verify_apkinfo.py tests\fixtures\real\*.apk                        
 python tests\verify_signature.py --glob "tests\fixtures\generated\signed\*.apk"   :: 3/3
 python tests\verify_container.py "tests\fixtures\real\*.xapk"                    :: 2/2
 python tests\verify_hap.py "tests\fixtures\real\*.hap"                           :: 2/2
-out\x64\propsheet_model_test.exe --selftest                                      :: 71 ok / 0 fail
+out\x64\propsheet_model_test.exe --selftest                                      :: 82 ok / 0 fail
 out\x64\thumbtest.exe --dir tests\fixtures\generated --repeat 1 --json           :: 1 个预期失败
 out\x64\thumbtest.exe --shell --file <pkg>                                       :: 走 Explorer 同一条管线
+powershell -File tools\probe-page.ps1 -ApkPath <pkg>                             :: 当前 DPI 下属性页是否裁字（0=过）
 ```
 
 安装器验收（装前快照 → 装 → 断言 → 卸 → 断言 → 快照 diff 必须为空）：

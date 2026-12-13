@@ -394,7 +394,7 @@ python tests/gen_big_arsc.py
 | ≥ 32 MB 资源表样本仍满足 V2 | 手边最大真表 19.7 MB：`apkinfo` 0.71–1.45 ms、缩略图 33 ms（含首次 WIC 初始化）。**没有 32 MB 的真样本**，用 19.7 MB 佐证，差距在文档里写明 |
 
 19.7 MB 的表只读了几百字节还是几千字节，取决于要枚举多少配置：查图标 = 表头 + 池头 +
-目标 type chunk 头 + 一个条目；枚举语言/密度 = 每个 type chunk 的头（该样本 ~800 个 chunk）。
+目标 type chunk 头 + 一个条目；枚举语言/密度 = 每个 type chunk 的头（该样本 \800 个 chunk）。
 
 ### 大包测速（新样本，用户提供）
 
@@ -1773,3 +1773,158 @@ Inno 源码（`issrc` 浅克隆，`Projects/Src/`）：
    真实 Explorer 缩略图管线、ProcMon 零读取都还欠一次真机。
 2. x64 侧 1.0.3 与 1.0.2 的功能等价（本版只有构建/打包/CI 变化），因此没有重跑装/卸全链路；
    本机 `C:\Program Files\apk-shell-ext` 里仍是 1.0.2 的二进制。
+
+## 31. R-0023 记录（属性页在"设了默认打开方式"后消失：注册两处，2026-12-13）
+
+### 环境
+
+本机 Windows 11 26200（x64）。`.apk` 已被关联到 `apk_auto_file`
+（`HKCU\Software\Classes\apk_auto_file\shell\open\command` = `E:\PROGRAMS\apk_helper\apk_helper.exe "%1"`，
+`…\FileExts\.apk\UserChoiceLatest\ProgId` = `Applications\apk_helper.exe`），即用户报告"界面消失"的现场。
+工具链：MSVC 14.44.35207 + CMake（`E:\PROGRAMS\CMake\bin`）+ Ninja 1.13.2 + Windows SDK 10.0.26100.0（`E:\Windows Kits\10`）。
+
+### 根因 [实测]
+
+Explorer 按文件类型的 **ProgID** 找属性页 handler。`.apk` 一旦有 ProgID，只有
+`HKCR\SystemFileAssociations\.apk\shellex\PropertySheetHandlers` 那一处会被调用；1.0.3 只写了
+`HKCR\.apk\shellex\PropertySheetHandlers`，页面于是**静默**消失——不报错、日志无记录；图标仍在
+（`DefaultIcon` 回退到扩展名键）。
+
+### A/B（同一台机器，同一个包 `tests/fixtures/ci/f_png.apk`）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 基线（只有扩展名键） | 标签为 常规 / 数字签名 / 安全 / 详细信息 / 以前的版本，**无「安装包信息」** |
+| 加 `HKCU\…\SystemFileAssociations\.apk\shellex\PropertySheetHandlers\ApkInfo` + `SHChangeNotify` | 页面出现，解析 703 ms |
+| 装含本改动的 1.0.3 包后同一文件 | 页面出现，解析 78 ms |
+
+### 去重（无 ProgID 下两处同时注册）
+
+自造扩展名 `.apkt`（复制 `f_png.apk`；`HKCU\Software\Classes\.apkt` 没有 ProgID），两处都写 handler：
+属性页里只有**一个**「安装包信息」（系统按 CLSID 去重）。所以不需要"有 ProgID 才写 SFAssoc"的分支，
+也不需要跟踪 ProgID 变化。
+
+### 装 / 卸全链路（x64，`/VERYSILENT /DIR=E:\PROGRAMS\apk-shell-ext`）
+
+| 检查 | 结果 |
+| --- | --- |
+| 安装后 | `apkinfo --status`：`属性页注册：扩展名键 5/5 · SystemFileAssociations 5/5` |
+| 安装后属性页（`.apk` 有 ProgID） | 正常出页，解析 78 ms |
+| 卸载后 | 10 条探针键（5 扩展名 × 2 处，含三层父键）全 `ABSENT`；安装目录已删除 |
+| 回归 | `propsheet_model_test --selftest` 全 ok；`thumbtest --dir tests/fixtures/ci` → `count=5 failed=1`（`f_noicon.apk` 预期失败），`coldP95=14.23 ms` |
+
+### 过程中撞到的两个 Inno 语义（已写进 ADR-0012 修订段）
+
+1. `uninsdeletekeyifempty` **只对"写过值的条目"生效**：纯建键的父键在卸载时根本不参与删除，所以旧版
+   卸载后一直留着 `.<ext>\shellex\PropertySheetHandlers` 这类空壳键。改为给每层父键写标记值
+   `apk-shell-ext = 1` 后才会删。
+2. 条目顺序：卸载按条目反序执行。父键条目若登记在有值条目之后，检查时孩子还在 → 一个也删不掉；
+   把这些条目挪到所有有值条目**之前**，才 10/10 干净。
+
+### 未验证
+
+1. Arm64 未跑（本机无 Arm64 设备，按既定口径挂起）。
+2. `SystemFileAssociations` 被安全软件拦写时的降级路径没测（ADR-0012 修订条件 3）。
+3. 用户把默认应用换成商店版安装器（AppX / `AppX…` ProgID）后的表现没单独验；当时判据只是
+   `--status` 仍报 SFAssoc 5/5。
+
+## 32. R-0024 记录（175% DPI 下属性页文字裁切：字号被缩放两次，2026-12-13）
+
+### 现象
+
+用户在高 DPI 机器（系统缩放 175%，`GetDpiForWindow` 报 168）上目视发现：标题三行文字下半截被切掉、
+底栏两个按钮的标签左右被切（`计算 SHA-256` → `算 SHA-25`），而同一对话框里 HashTab/OpenHashtab 的页
+正常。100% DPI 下看不出来。
+
+### 根因 [实测]
+
+`theme.cpp` 的 `CreateHostFont` 先从宿主 `WM_GETFONT` 取属性表字体——这个字体**已经是当前 DPI 的**
+（168 DPI 上 `lfHeight = -21`，微软雅黑 UI）——然后又执行 `lfHeight = MulDiv(lfHeight, dpi, 96)`，
+得到 -37。布局按 DIP 算：行高 `Scale(18, 168) = 31 px`、按钮高 42 px，而 -37 的字行高 48 px。
+
+| 测量项（探针，物理像素） | 修前 | 修后 |
+| --- | --- | --- |
+| 控件字体 `lfHeight` | -37 | -21（= 宿主字体） |
+| 标题行控件高 / 文字高 | 32–35 / 48 | 32–35 / 28 |
+| 「计算 SHA-256」按钮宽 / 文字宽 | 196 / 243 | 196 / 136 |
+| 「复制全部为 JSON」按钮宽 / 文字宽 | 224 / 292 | 224 / 165 |
+| 裁切项 | 5 | 0 |
+
+### 修复
+
+1. 宿主字体原样使用，不再乘 `dpi/96`。
+2. 回退路径改走 `SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, …, dpi)`（老系统上退回
+   `SPI_GETNONCLIENTMETRICS` + `MulDiv`）。
+3. 加 `DebugLogf("propsheet: font dpi=%d height=%d weight=%d")`，下次这类问题看日志即可。
+
+### 回归工具（新增）
+
+`tools/probe-page.ps1`：把"150%/200% DPI 不裁切"从人眼判断变成可断言。它自己
+`SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`（否则 `GetWindowRect` 被虚拟化成 96 DPI 坐标，
+会误报），打开属性对话框 → 用 tab control 消息切到指定页 → 逐个控件比 `GetWindowRect` 与
+`GetTextExtentPoint32(控制字体)`，输出 `ClipV`/`ClipH`，有裁切时退出码 1。
+
+反证（同一台机器、同一个包）：
+
+```
+:: 修前（theme.cpp 回退到双倍缩放）
+probe: dpi=168 hostFontHeight=-21 face=Microsoft YaHei UI
+probe: FAIL (5 clipped)
+  Static 713x35 text=301x48 'PNG Icon Demo'
+  Static 713x32 text=393x48 'com.example.pngicon'
+  Static 713x32 text=713x48 '1.2.3 (10203) · minSdk 26 / targetSdk 34'
+  Button 196x42 text=243x48 '计算 SHA-256'
+  Button 224x42 text=292x48 '复制全部为 JSON'
+
+:: 修后
+probe: OK (no clipped text)      → exit 0
+```
+
+### 为什么 M3 的 DPI 验收没抓到
+
+[R-0011](verification.md) 只对 `page_layout` 这个纯函数做等比断言（图标 48/64、内边距 18/24），
+断言的是"几何随 DPI 等比放大"，而**字体是否也等比**从来没被断言；`m3-property-page.md §7`
+写的"行高 = fontLineHeight + 8 DIP"实际也没实现（写死 18 DIP）。两处叠加，100% 与 150% 下都勉强能看
+（150%：字 27 px / 行 27 px），175% 才露出来。
+
+### 后续：布局改成「DIP 地板 + 字体度量」（同日，同一 R-0024）
+
+上面把字号修对之后，行高（18 DIP）、按钮宽（128/112/64 DIP）仍是不看文字的常量——系统「文字大小」
+调大时还会裁。现在改成：
+
+1. `theme.cpp` 新增 `FontLineHeight()` / `MeasureTextWidth()`（一次 `GetTextMetrics` / `GetTextExtentPoint32`）。
+2. `prop_page.cpp` 的 `RefreshMetrics()` 从**实际控件**上量：行高取主题字体，按钮宽取按钮文字，
+   键列宽取列表表头文字；结果缓存在 `PageState::metrics`，只在换字体/换 DPI/换语言时各算一次，
+   `Relayout`（每次 `WM_SIZE`）不再测量。
+3. `ComputePageLayout(..., const LayoutMetrics&)`：高度/宽度取「DIP 地板」与「字体度量」的较大者；
+   提供度量时按钮装不下则按比例压缩。**不提供度量（全 0）时与旧版本逐像素一致**，黄金值测试原样保留。
+4. `propsheet_model_test --selftest` 的扫描从 4 种变体扩到 8 种（含"字体比 DIP 假设大 1.5 倍"），
+   并新增一组显式断言（行高跟随字体、按钮宽跟随文字、压缩后仍不越界不重叠）；71 → 82 项全过。
+
+本机 168 DPI 实测（探针，物理像素）：标题行 35 → 39 px、按钮高 42 → 46 px、列表高 695 → 685 px，
+`probe: OK (no clipped text)`；截图目视三行标题完整、底栏按钮文字完整。
+
+### 探针自己的两个坑（都踩过，已修）
+
+1. **DPI 虚拟化**：PowerShell 5.1 默认 DPI 不感知，`GetWindowRect` 会被虚拟化成 96 DPI 坐标，
+   而 `GetTextExtentPoint32` 返回真实像素 → 混着比就全成"裁切"。修法：探针开头
+   `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`。
+2. **属性页是懒创建的**：comctl32 只在页签被**选中过**之后才 `CreateDialog`。按索引 `TCM_SETCURSEL`
+   一旦没生效，我们的页根本不存在，`EnumChildWindows(sheet)` 会把**别的页**（常规/安全/兼容性）
+   全部量一遍 —— 用户那次 `probe: FAIL (6 clipped)` 全是误报：
+   `Static 28x28 text=118x20 '允许 完全控制'` 是「安全」页 28×28 的权限勾选单元格，
+   `Static 578x48 text=696x24 '如果此程序不能…'` 是「兼容性」页的说明文字。
+   修法：**按控件 ID 认页**（`kIdList..kIdSeparator` = 1001..1010），并逐个页签尝试直到我们的页出现；
+   找不到就 `exit 2` 报"our page not found"，绝不改量别人的页。
+
+### 已知限制
+
+1. **系统「文字大小」（辅助功能文本缩放）实测对属性页无影响**（原先担心的"放大后仍会裁"不成立）：
+   `TextScaleFactor=150` 写入注册表后**重启 explorer**（17:25:22 新进程）再测，宿主属性表字体仍是
+   `-21`（168 DPI），页面控件尺寸与改字号前逐项一致（标题 39/35/35、按钮 196/224 × 46），
+   `tools\probe-page.ps1` → `probe: OK (no clipped text)`，exit 0。
+   结论：属性页字体只随 DPI 变，"文字大小"滑块不参与（OpenHashTab 那页同样不受其影响）。
+   `LayoutMetrics`（字体度量驱动布局）保留，作为宿主字体在别的 DPI / 别的 Windows build 上变大时的保险。
+2. 只在 168 DPI 上验过；96 DPI 的行为由代码路径推断为不变（宿主字体就是 96 DPI 的，原 MulDiv 是恒等），
+   没有实机复跑。
+3. Arm64 未跑。

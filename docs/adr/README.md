@@ -16,6 +16,7 @@
 | [0009](0009-rename-in-place-upgrade.md) | 升级**不关闭** Explorer / dllhost：把被加载的二进制改名成 `*.old` 让位，再写新文件；生效时间推迟到资源管理器下次启动 | 已采纳（2026-11-07，1.0.2） | M5 之后 |
 | [0010](0010-arch-specific-builds-and-installers.md) | 双架构构建（x64 / arm64，产物落 `out\<arch>`）+ **按架构分包**（文件名区分）+ 安装器架构守卫（x64 包 `x64os`，arm64 包 `arm64`）；不做 Arm64EC | 已采纳（2026-11-08） | M5 之后 |
 | [0011](0011-ci-on-windows-runners.md) | CI 只用原生 Windows runner（x64 腿 `windows-latest`、arm64 腿 `windows-11-arm`）；按架构出两个包；`workflow_dispatch` + tag 驱动发版，不做 PR 门禁；act 仅作本地自检 | 已采纳（2026-11-08） | M5 之后 |
+| [0012](0012-propsheet-systemfileassociations.md) | 属性页注册两处：扩展名键 + `SystemFileAssociations`（设了默认打开方式后唯一生效）；不碰 ProgID；卸空父键用标记值 + `uninsdeletekeyifempty` | 已采纳（2026-12-13） | M5 之后 |
 
 ## 写作规则
 

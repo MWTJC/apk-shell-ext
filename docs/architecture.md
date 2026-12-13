@@ -70,7 +70,7 @@ flowchart LR
 | 项 | 约定 |
 | --- | --- |
 | 实现接口 | `IShellPropSheetExt` + `IPersistFile` + **`IShellExtInit`**（M3 实测：这个 build 在建页前先 QI 它，缺了就直接跳过 handler） |
-| 注册 | `HKCR\.apk\shellex\PropertySheetHandlers\ApkInfo` 等，按扩展名逐个注册（M4a 起四个扩展名） |
+| 注册 | 两处，按扩展名逐个注册（[ADR-0012](adr/0012-propsheet-systemfileassociations.md)）：`HKCR\.<ext>\shellex\PropertySheetHandlers\ApkInfo`（类型没有 ProgID 时生效）+ `HKCR\SystemFileAssociations\.<ext>\shellex\PropertySheetHandlers\ApkInfo`（设了默认打开方式后唯一生效） |
 | `AddPages` | ≤ 50 ms：`CreatePropertySheetPage` 后立刻返回；解析任务在 `PSM_INITDIALOG` 之后 `PostMessage` 启动 |
 | 页面 | 单页「安装包信息」；顶部大图标 + 应用名；字段分 4 组（应用 / 技术 / 权限与组件 / 文件与签名） |
 | 异步 | 工作线程读管道；`WM_APP+1` 回填；页面销毁时置取消标志，线程 detached 且不触碰已销毁 HWND |
@@ -249,6 +249,9 @@ HKCR\.apk\DefaultIcon
 - 界面语言开关：`HKCU\Software\apk-shell-ext\UiLanguage` = `zh` / `en` /
   缺省（跟随系统），由 `apkinfo --lang` 写。属性页跑在 `explorer.exe` 里，收不到环境变量，
   只能走注册表。安装器里这条值为 `createvalueifdoesntexist`：升级不会把用户选择顶回 `auto`。
+- 属性页注册两处（[ADR-0012](adr/0012-propsheet-systemfileassociations.md)）：扩展名键 + `SystemFileAssociations`。
+  后者不是冗余——Explorer 按文件类型的 ProgID 找属性页 handler，用户给 `.apk` 设了默认打开方式之后，
+  只写在扩展名键上的那一处就不再被调用（页面静默消失）。两处同时存在只有一页（CLSID 去重，实测）。
 - 不碰 `.apk` 的默认 ProgID / 文件关联（那是"打开方式"的事，与本文无关）。
 - 提供 `tools\register.ps1 -Install|-Uninstall -Extensions apk,apks,...` 作为手工入口（免装安装器也能测）。
 

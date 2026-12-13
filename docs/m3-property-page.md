@@ -162,8 +162,9 @@ WM_APP_FILLED                              // UI 线程
 | --- | --- |
 | 主题判定 | 读 `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`；订阅 `WM_SETTINGCHANGE`（`ImmersiveColorSet`）后重画 |
 | 颜色 | 只用 6 个令牌：背景、分组标题背景、主文本、次文本、分隔线、链接/按钮（亮/暗各一套，写死在 `theme.cpp`） |
-| DPI | `GetDpiForWindow` + `WM_DPICHANGED` 重算；所有尺寸写 DIP，统一 `Scale(dpi, dip)`；行高 = `fontLineHeight + 8 DIP` |
-| 字体 | `SystemParametersInfoW(SPI_GETNONCLIENTMETRICS)` 的 `lfMessageFont`，按 dpi 建 `HFONT`；**不硬编码 "Segoe UI 9"** |
+| DPI | `GetDpiForWindow` + `WM_DPICHANGED` 重算；尺寸分两层：**DIP 地板**（`Scale(dpi, dip)`，管观感）+ **字维度量**（`LayoutMetrics`：字体行高、按钮文字宽，管文字装得下）。两者取大者，见 [R-0024](verification.md) |
+| 字体 | 先问宿主：`WM_GETFONT` 拿到属性表已按显示器 DPI 建好的字体，**原样使用**；宿主没有字体时才用 `SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS)` 的 `lfMessageFont`。**不要**再乘 `dpi/96`——那是双倍缩放，168 DPI 上会得到 -37 px 的字（[R-0024](verification.md)） |
+| 布局度量 | `RefreshMetrics()` 在**换字体/换 DPI/换语言时各量一次**（`FontLineHeight` + `MeasureTextWidth`，取控件上真实的文字），结果缓存在 `PageState::metrics`；`Relayout` 只读它、不测量。按钮宽度 = max(DIP, 文字宽 + 内边距)，装不下时按比例压缩（保证不越界不重叠） |
 | 图标 | 优先读缩略图缓存 PNG（命中就是最终图标），未命中用安装目录的 `icons\apk.ico` 兜底 —— 属性页**绝不**为出图标去解析 APK |
 
 ## 8. 性能预算与测量
