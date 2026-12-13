@@ -72,6 +72,31 @@ bool LoadTheme(PageTheme* out, HWND page) {
   return true;
 }
 
+int FontLineHeight(HFONT font) {
+  if (font == nullptr) return 0;
+  HDC dc = ::GetDC(nullptr);
+  if (dc == nullptr) return 0;
+  HGDIOBJ old = ::SelectObject(dc, font);
+  TEXTMETRICW metrics{};
+  const int height = ::GetTextMetricsW(dc, &metrics) != FALSE ? static_cast<int>(metrics.tmHeight) : 0;
+  if (old != nullptr) ::SelectObject(dc, old);
+  ::ReleaseDC(nullptr, dc);
+  return height;
+}
+
+int MeasureTextWidth(HFONT font, const wchar_t* text) {
+  if (font == nullptr || text == nullptr || *text == L'\0') return 0;
+  HDC dc = ::GetDC(nullptr);
+  if (dc == nullptr) return 0;
+  HGDIOBJ old = ::SelectObject(dc, font);
+  SIZE size{};
+  const int length = static_cast<int>(wcslen(text));
+  const bool ok = ::GetTextExtentPoint32W(dc, text, length, &size) != FALSE;
+  if (old != nullptr) ::SelectObject(dc, old);
+  ::ReleaseDC(nullptr, dc);
+  return ok ? static_cast<int>(size.cx) : 0;
+}
+
 void DestroyTheme(PageTheme* theme) {
   if (theme == nullptr) return;
   if (theme->font != nullptr) {

@@ -19,6 +19,12 @@ struct PageTheme {
 
 // hwnd 是页面窗口；字体优先问宿主（WM_GETFONT），取不到才回落 SPI_GETNONCLIENTMETRICS
 bool LoadTheme(PageTheme* out, HWND hwnd);
+
+// 字体的行高（tmHeight，物理像素）。换字体/换 DPI 时量一次，布局只读结果。
+int FontLineHeight(HFONT font);
+
+// 一段文字在该字体下的宽度（物理像素）。0 = 量不出来。
+int MeasureTextWidth(HFONT font, const wchar_t* text);
 void DestroyTheme(PageTheme* theme);
 
 }  // namespace apksx

@@ -77,14 +77,15 @@ void ConfigureListView(HWND list) {
   // 分组视图在 PopulateListView 里按 comctl32 版本决定开关
 }
 
-void ApplyListColumns(HWND list, int width, int dpi) {
+void ApplyListColumns(HWND list, int width, int dpi, int key_min_width) {
   // 用列表自身的客户区宽度算列宽，并预留竖直滚动条与 2px 边：否则会出现多余的横向滚动条
   int client_width = width;
   RECT client{};
   if (::GetClientRect(list, &client)) {
     client_width = std::max(0, static_cast<int>(client.right - client.left));
   }
-  const int key_width = ::MulDiv(96, dpi, 96);
+  // 「属性」这一列的文字由字体决定：系统文字大小被调大时，固定 DIP 会裁掉表头
+  const int key_width = std::max(::MulDiv(96, dpi, 96), key_min_width);
   const int value_width =
       std::max(120, client_width - key_width - ::GetSystemMetrics(SM_CXVSCROLL) - 2);
   ListView_SetColumnWidth(list, 0, key_width);

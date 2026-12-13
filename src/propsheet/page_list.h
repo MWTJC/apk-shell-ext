@@ -13,8 +13,9 @@ namespace apksx {
 // 一次性配置样式（页面初始化时调用一次）
 void ConfigureListView(HWND list);
 
-// 列宽：键列固定 96 DIP（按 dpi 缩放），值列取剩余宽度
-void ApplyListColumns(HWND list, int width, int dpi);
+// 列宽：键列取「96 DIP 按 dpi 缩放」与 key_min_width（表头文字宽，见 MakeLayoutMetrics）的较大者，
+// 值列取剩余宽度。key_min_width = 0 时与旧行为一致。
+void ApplyListColumns(HWND list, int width, int dpi, int key_min_width = 0);
 
 // 用模型重建全部组与行（先关重绘，结束时一次刷出）
 void PopulateListView(HWND list, const PageModel& model);

@@ -164,13 +164,20 @@ LayoutStats SweepLayouts() {
   for (int dpi : dpis) {
     for (int width_dip = 360; width_dip <= 900; width_dip += 20) {
       for (int height_dip = 400; height_dip <= 1000; height_dip += 20) {
-        for (int variant = 0; variant < 4; ++variant) {
+        for (int variant = 0; variant < 8; ++variant) {
           const bool show_hash = (variant & 1) != 0;
           const bool show_retry = (variant & 2) != 0;
+          const bool measured = (variant & 4) != 0;   // 字体比 DIP 假设大 1.5 倍的情形
           const int width = ::MulDiv(width_dip, dpi, 96);
           const int height = ::MulDiv(height_dip, dpi, 96);
+          apksx::LayoutMetrics metrics;
+          if (measured) {
+            metrics = apksx::MakeLayoutMetrics(dpi, ::MulDiv(24, dpi, 96), ::MulDiv(150, dpi, 96),
+                                               ::MulDiv(180, dpi, 96), ::MulDiv(70, dpi, 96),
+                                               ::MulDiv(90, dpi, 96));
+          }
           const apksx::PageLayout layout =
-              apksx::ComputePageLayout(dpi, width, height, show_hash, show_retry);
+              apksx::ComputePageLayout(dpi, width, height, show_hash, show_retry, metrics);
           ++stats.cases;
 
           const RECT rects[] = {layout.icon,       layout.label,      layout.package,
@@ -220,7 +227,7 @@ LayoutStats SweepLayouts() {
 void RunLayoutSelfTest() {
   std::printf("selftest: page layout / dpi\n");
   const LayoutStats stats = SweepLayouts();
-  std::printf("  (swept %d layouts: dpi 96..240 x client 360..900 x 400..1000 DIP x 4 variants)\n",
+  std::printf("  (swept %d layouts: dpi 96..240 x client 360..900 x 400..1000 DIP x 8 variants)\n",
               stats.cases);
   if (stats.outside != 0) std::printf("  first out-of-client: %s\n", stats.first_failure);
   Check(stats.outside == 0, "所有控件都在客户区内（无裁切）");
@@ -250,6 +257,33 @@ void RunLayoutSelfTest() {
   Check(at150.list.left == 18 && at200.list.left == 24, "150%/200% 内边距按比例放大");
   Check(at200.list.right - at200.list.left == (base.list.right - base.list.left) * 2,
         "200% 列表宽度是 100% 的两倍");
+
+  // 系统「文字大小」被调大：行高 32px（96 DPI 下约等于 200% 字），按钮文字也变宽。
+  // 期望：所有高度跟着字体长（不再固定 DIP），矩形仍互不重叠、不越界。
+  const apksx::LayoutMetrics big =
+      apksx::MakeLayoutMetrics(96, 32, 150, 200, 70, 90);
+  const apksx::PageLayout scaled = apksx::ComputePageLayout(96, 468, 600, true, true, big);
+  Check(scaled.label.bottom - scaled.label.top >= 32, "字放大后标题行高跟随字体（>= 32px）");
+  Check(scaled.version.bottom - scaled.package.top >= 64, "包名+版本两行合计 >= 2 倍行高");
+  Check(scaled.button_height >= 32 + 10, "字放大后按钮高跟随字体");
+  // 页够宽：按钮按「文字宽 + 内边距」展开
+  const apksx::PageLayout wide = apksx::ComputePageLayout(96, 640, 600, true, true, big);
+  Check(wide.copy_button.right - wide.copy_button.left >= 200 + 24,
+        "字放大且页够宽时按钮宽度跟随文字宽度");
+  Check(!Inside(wide.status, 640, 600) == false, "字放大且页够宽时状态文字仍在客户区内");
+  // 页不够宽：按比例压缩，仍大于旧 DIP 常量，且不越界、不重叠（扫描里已覆盖）
+  Check(scaled.copy_button.right - scaled.copy_button.left > 128,
+        "页不够宽时按钮仍比旧 DIP 常量宽（按比例压缩装下）");
+  Check(scaled.list.bottom > scaled.list.top, "字放大后列表仍有正高度");
+  Check(!Overlaps(scaled.list, scaled.status) && !Overlaps(scaled.list, scaled.label),
+        "字放大后列表不与头部/底栏重叠");
+  Check(!Overlaps(scaled.status, scaled.copy_button) &&
+            !Overlaps(scaled.copy_button, scaled.hash_button) &&
+            !Overlaps(scaled.hash_button, scaled.retry_button),
+        "字放大后底栏三个按钮与状态文字互不重叠");
+  Check(!Inside(scaled.status, 468, 600) == false, "字放大后状态文字仍在客户区内");
+  Check(base.label.bottom - base.label.top == 20 && base.button_height == 24,
+        "不提供度量时仍走旧的 DIP 常数（黄金值不变）");
 }
 
 // 双语：模型里的文字全部经 i18n，所以先钉住语言再断言（否则跟着机器语言飘）。

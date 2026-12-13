@@ -10,6 +10,20 @@
 
 namespace apksx {
 
+// 字维度量：**只在字体或文案变化时量一次**（theme.cpp 的 FontLineHeight / MeasureTextWidth），
+// Relayout 只是读它，不再重复测量。全 0 = 未提供，退回纯 DIP 假设（老行为，黄金值测试据此保留）。
+struct LayoutMetrics {
+  int line_height = 0;        // 字体行高（tmHeight），物理像素
+  int hash_width = 0;         // 底栏按钮所需最小宽度：文字宽 + 内边距
+  int copy_width = 0;
+  int retry_width = 0;
+  int key_column_width = 0;   // 列表第一列所需最小宽度：「属性」表头文字宽 + 内边距
+};
+
+// 把"量出来的字"折算成布局要用的下限（加内边距、夹到 DIP 地板）。纯函数，可单测。
+LayoutMetrics MakeLayoutMetrics(int dpi, int font_line_height, int hash_text_width,
+                                int copy_text_width, int retry_text_width, int key_text_width);
+
 // 所有 RECT 都是页面客户区坐标、单位是物理像素（已按 dpi 缩放）
 struct PageLayout {
   RECT icon{};
@@ -27,7 +41,11 @@ struct PageLayout {
 };
 
 // show_hash / show_retry 决定底栏是否给这两个按钮留位（与控件的可见性一致）。
+// metrics 为空（全 0）时行为与之前完全一致：所有高度/宽度都是 DIP 常数 × dpi。
+// 提供 metrics 时，行高与按钮尺寸取「字体度量」与「DIP 地板」的较大者——系统文字大小被调大
+// （辅助功能文本缩放）时控件跟着长，文字不会被裁。
 // 宽度不够时各矩形会被夹到 0（宽度不为负），但不会互相重叠。
-PageLayout ComputePageLayout(int dpi, int width, int height, bool show_hash, bool show_retry);
+PageLayout ComputePageLayout(int dpi, int width, int height, bool show_hash, bool show_retry,
+                             const LayoutMetrics& metrics = LayoutMetrics{});
 
 }  // namespace apksx

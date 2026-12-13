@@ -167,6 +167,9 @@ struct PageState : std::enable_shared_from_this<PageState> {
   bool hash_running = false;
   bool info_ok = false;
 
+  // 字维度量：换字体/换 DPI/换文案时才量（RefreshMetrics），Relayout 只读，不重复测量
+  apksx::LayoutMetrics metrics;
+
   PropPage* owner = nullptr;  // 组件对象；WM_DESTROY 时用它放掉 AddPages 里的 AddRef
 
   apksx::PageModel model;
@@ -300,6 +303,36 @@ void ApplyFonts(PageState* state) {
   }
 }
 
+// 从**实际控件**上量字：行高取主题字体，按钮宽度取按钮文字，键列宽度取列表表头文字。
+// 只读，不建控件；换字体（DPI/主题）或换语言后调用一次即可。
+void RefreshMetrics(PageState* state) {
+  if (state == nullptr) return;
+
+  const auto label_width = [](HWND control) {
+    wchar_t buffer[256] = {};
+    ::GetWindowTextW(control, buffer, static_cast<int>(_countof(buffer)));
+    return apksx::MeasureTextWidth(
+        reinterpret_cast<HFONT>(::SendMessageW(control, WM_GETFONT, 0, 0)), buffer);
+  };
+
+  wchar_t key_header[256] = {};
+  LVCOLUMNW column{};
+  column.mask = LVCF_TEXT;
+  column.pszText = key_header;
+  column.cchTextMax = static_cast<int>(_countof(key_header));
+  if (ListView_GetColumn(state->list, 0, &column) == FALSE) key_header[0] = L'\0';
+
+  state->metrics = apksx::MakeLayoutMetrics(
+      state->theme.dpi, apksx::FontLineHeight(state->theme.font),
+      state->hash_button != nullptr ? label_width(state->hash_button) : 0,
+      state->copy_button != nullptr ? label_width(state->copy_button) : 0,
+      state->retry_button != nullptr ? label_width(state->retry_button) : 0,
+      key_header[0] != L'\0'
+          ? apksx::MeasureTextWidth(
+                reinterpret_cast<HFONT>(::SendMessageW(state->list, WM_GETFONT, 0, 0)), key_header)
+          : 0);
+}
+
 void SetWindowTextSafe(HWND control, const std::wstring& text) {
   if (control != nullptr) ::SetWindowTextW(control, text.c_str());
 }
@@ -316,7 +349,7 @@ void Relayout(HWND hwnd) {
   // 布局数学在 page_layout.cpp 里（纯函数，可按 DPI 单测），这里只搬矩形
   const apksx::PageLayout layout = apksx::ComputePageLayout(
       state->theme.dpi, width, height, ::IsWindowVisible(state->hash_button) != FALSE,
-      ::IsWindowVisible(state->retry_button) != FALSE);
+      ::IsWindowVisible(state->retry_button) != FALSE, state->metrics);
   const auto width_of = [](const RECT& rect) { return rect.right - rect.left; };
   const auto place = [](HWND control, const RECT& rect) {
     if (control == nullptr) return;
@@ -334,7 +367,8 @@ void Relayout(HWND hwnd) {
   place(state->status_view, layout.status);
   place(state->list, layout.list);
 
-  apksx::ApplyListColumns(state->list, width_of(layout.list), state->theme.dpi);
+  apksx::ApplyListColumns(state->list, width_of(layout.list), state->theme.dpi,
+                          state->metrics.key_column_width);
 }
 
 void RefreshView(HWND hwnd) {
@@ -645,6 +679,7 @@ INT_PTR CALLBACK DlgProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) 
       (void)apksx::LoadTheme(&state->theme, hwnd);
       CreateControls(hwnd, state);
       ApplyFonts(state);
+      RefreshMetrics(state);
       state->model = apksx::PageModel();
       state->model.label = state->file_name;
       RefreshView(hwnd);
@@ -700,6 +735,7 @@ INT_PTR CALLBACK DlgProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) 
       apksx::DestroyTheme(&state->theme);
       (void)apksx::LoadTheme(&state->theme, hwnd);
       ApplyFonts(state);
+      RefreshMetrics(state);
       Relayout(hwnd);
       ::InvalidateRect(hwnd, nullptr, TRUE);
       break;
