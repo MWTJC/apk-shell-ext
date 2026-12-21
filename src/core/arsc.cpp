@@ -25,20 +25,7 @@ constexpr size_t kConfigSdkVersionOffset = 24;
 constexpr size_t kConfigLanguageOffset = 8;
 constexpr size_t kConfigCountryOffset = 10;
 
-// ResTable_config 的 language/country 是两个 ASCII 字节（0 表示"默认"）
-std::string UnpackLocaleChars(const uint8_t* p) {
-  std::string out;
-  for (int i = 0; i < 2; ++i) {
-    const uint8_t c = p[i];
-    if (c == 0) break;
-    if (c < 0x20 || c > 0x7E) {
-      // 三个字母的语言用高位编码，M2 先按原样跳过
-      return std::string();
-    }
-    out.push_back(static_cast<char>(c));
-  }
-  return out;
-}
+// ResTable_config 的 language/country 由 UnpackLocaleChars（core/arsc.h）解出
 
 class ArscWalker {
  public:
@@ -83,8 +70,8 @@ void ArscWalker::WalkType(const uint8_t* chunk, size_t chunk_size, uint8_t type_
     const uint32_t cfg_size = le32(chunk + 20);
     if (cfg_size >= kConfigCountryOffset + 2 &&
         h.header_size >= 20 + kConfigCountryOffset + 2) {
-      language = UnpackLocaleChars(chunk + 20 + kConfigLanguageOffset);
-      country = UnpackLocaleChars(chunk + 20 + kConfigCountryOffset);
+      language = UnpackLocaleChars(chunk + 20 + kConfigLanguageOffset, 'a');
+      country = UnpackLocaleChars(chunk + 20 + kConfigCountryOffset, '0');
     }
     if (cfg_size >= kConfigDensityOffset + 2 && h.header_size >= 20 + kConfigDensityOffset + 2) {
       density = le16(chunk + 20 + kConfigDensityOffset);
@@ -262,8 +249,8 @@ bool ArscWalker::WalkConfigs(std::vector<ArscConfig>* out, Error* err) {
             cfg.density = le16(sub + 20 + kConfigDensityOffset);
           }
           if (cfg_size >= kConfigCountryOffset + 2) {
-            cfg.language = UnpackLocaleChars(sub + 20 + kConfigLanguageOffset);
-            cfg.country = UnpackLocaleChars(sub + 20 + kConfigCountryOffset);
+            cfg.language = UnpackLocaleChars(sub + 20 + kConfigLanguageOffset, 'a');
+            cfg.country = UnpackLocaleChars(sub + 20 + kConfigCountryOffset, '0');
           }
           if (cfg_size >= kConfigSdkVersionOffset + 2) {
             cfg.sdk_version = le16(sub + 20 + kConfigSdkVersionOffset);

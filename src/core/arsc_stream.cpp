@@ -25,17 +25,6 @@ constexpr size_t kMaxChunkHeaderRead = 256;   // type chunk 头 + 配置，一�
 constexpr size_t kMaxSparseScan = 1u << 20;   // 稀疏表的偏移数组最多扫 1 MB
 constexpr uint32_t kMaxStringBytes = 1u << 20;
 
-std::string UnpackLocaleChars(const uint8_t* p) {
-  std::string out;
-  for (int i = 0; i < 2; ++i) {
-    const uint8_t c = p[i];
-    if (c == 0) break;
-    if (c < 0x20 || c > 0x7E) return std::string();
-    out.push_back(static_cast<char>(c));
-  }
-  return out;
-}
-
 }  // namespace
 
 bool ArscStreamTable::ReadAt(uint64_t offset, void* buffer, size_t length) const {
@@ -191,8 +180,8 @@ void ArscStreamTable::ScanTypeChunk(uint64_t chunk_offset, uint16_t header_size,
       sdk = le16(buf + 20 + kConfigSdkVersionOffset);
     }
     if (cfg_size >= kConfigCountryOffset + 2 && want >= 20 + kConfigCountryOffset + 2) {
-      language = UnpackLocaleChars(buf + 20 + kConfigLanguageOffset);
-      country = UnpackLocaleChars(buf + 20 + kConfigCountryOffset);
+      language = UnpackLocaleChars(buf + 20 + kConfigLanguageOffset, 'a');
+      country = UnpackLocaleChars(buf + 20 + kConfigCountryOffset, '0');
     }
   }
 
@@ -319,8 +308,8 @@ void ArscStreamTable::CollectConfigs(std::vector<ArscConfig>* out) const {
             cfg.density = le16(buf + 20 + kConfigDensityOffset);
           }
           if (cfg_size >= kConfigCountryOffset + 2) {
-            cfg.language = UnpackLocaleChars(buf + 20 + kConfigLanguageOffset);
-            cfg.country = UnpackLocaleChars(buf + 20 + kConfigCountryOffset);
+            cfg.language = UnpackLocaleChars(buf + 20 + kConfigLanguageOffset, 'a');
+            cfg.country = UnpackLocaleChars(buf + 20 + kConfigCountryOffset, '0');
           }
           if (cfg_size >= kConfigSdkVersionOffset + 2 && want >= 20 + kConfigSdkVersionOffset + 2) {
             cfg.sdk_version = le16(buf + 20 + kConfigSdkVersionOffset);

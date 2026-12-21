@@ -289,8 +289,8 @@
     {
       "name": "trunc",
       "file": "tests/fixtures/generated/bad/trunc.apk",
-      "bytes": 2657,
-      "truncatedFrom": 4429,
+      "bytes": 2734,
+      "truncatedFrom": 4557,
       "description": "f_png.apk cut at 60%"
     },
     {
@@ -326,7 +326,7 @@
     {
       "name": "badicon",
       "file": "tests/fixtures/generated/bad/badicon.apk",
-      "bytes": 9278,
+      "bytes": 9406,
       "replacedEntry": "res/mipmap-xxxhdpi-v4/ic_launcher.png",
       "entryBytes": 4096,
       "description": "icon entry data replaced by 4 KiB garbage"

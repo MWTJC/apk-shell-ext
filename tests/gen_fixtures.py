@@ -373,6 +373,8 @@ def build_f_png() -> dict:
                             "PNG Icon Demo", "@mipmap/ic_launcher"))
     write_text(res / "values" / "strings.xml", strings_xml("PNG Icon Demo"))
     write_text(res / "values-zh-rCN" / "strings.xml", strings_xml("中文标签示例"))
+    # 三字母语言（fil）在 ResTable_config 里是高位打包码；默认配置的 label 不能被它顶掉
+    write_text(res / "values-fil" / "strings.xml", strings_xml("Filipino Label"))
     for name, _, px in DENSITIES:
         write_bytes(res / f"mipmap-{name}" / "ic_launcher.png",
                     solid_png(px, px, PNG_COLORS[name]))

@@ -22,6 +22,35 @@ inline constexpr uint16_t kDensityXXXHigh = 640;
 inline constexpr uint16_t kDensityAny = 0xFFFEu;  // anydpi（多为 adaptive icon 的 XML）
 inline constexpr uint16_t kDensityNone = 0xFFFFu;
 
+// ResTable_config 的 language / country 各占两个字节。高位为 1 时是三字母代码的打包形式：
+//   byte0 = 0x80 | ((c2-base) << 2) | ((c1-base) >> 3)
+//   byte1 = ((c1-base) << 5) | (c0-base)
+// 语言以 'a' 为基、地区以 '0' 为基（对应 Android ResTable_config::packLanguageOrRegion）。
+// 默认配置两个字节都是 0 → 空串；普通两字母代码按 ASCII 原样返回；其它非法字节返回空串。
+inline std::string UnpackLocaleChars(const uint8_t* p, char base) {
+  if (p[0] == 0) return std::string();
+  std::string out;
+  if ((p[0] & 0x80) != 0) {
+    const int v0 = p[1] & 0x1F;
+    const int v1 = ((p[0] & 0x03) << 3) | ((p[1] & 0xE0) >> 5);
+    const int v2 = (p[0] & 0x7C) >> 2;
+    const char c[3] = {static_cast<char>(base + v0), static_cast<char>(base + v1),
+                       static_cast<char>(base + v2)};
+    for (int i = 0; i < 3; ++i) {
+      if (c[i] < 0x30 || c[i] > 0x7A) return std::string();
+      out.push_back(c[i]);
+    }
+    return out;
+  }
+  for (int i = 0; i < 2; ++i) {
+    const uint8_t c = p[i];
+    if (c == 0) break;
+    if (c < 0x20 || c > 0x7E) return std::string();
+    out.push_back(static_cast<char>(c));
+  }
+  return out;
+}
+
 // 一个 (配置, 值) 组合
 struct ArscCandidate {
   uint8_t type_id = 0;

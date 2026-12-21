@@ -5,7 +5,7 @@
 
 | 文件 | 大小 | 覆盖的路径 | 期望结果 |
 | --- | --- | --- | --- |
-| `f_png.apk` | 4.4 KB | PNG 图标 → 密度优先级 → WIC 解码 | 出图 |
+| `f_png.apk` | 4.5 KB | PNG 图标 → 密度优先级 → WIC 解码（另含 `values-fil` 三字母语言标签，防止默认配置被误判） | 出图 |
 | `f_webp.apk` | 1.9 KB | WebP 图标 → WIC WebP 编解码器 | **看环境**：镜像/系统带 WebP 编解码器才出图（`windows-latest` 没有、`windows-11-arm` 有） |
 | `f_adaptive.apk` | 5.1 KB | 自适应图标 XML + 退到最高密度 PNG | 出图 |
 | `tdeflate_arsc.apk` | 3.2 KB | `resources.arsc` 被 deflate 压缩 | 出图 |
