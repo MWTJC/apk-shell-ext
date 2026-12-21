@@ -73,17 +73,18 @@ tools\pack.cmd arm64 --build   :: 先 build.cmd Release arm64 再打包
 真实样本（`tests\fixtures\real\`）与生成的夹具（`tests\fixtures\generated\`）都**不入库**，按需重造：
 
 ```bat
-python tests\gen_fixtures.py                              :: 4 正常 + 8 坏包（需 aapt2 + android.jar）
+python tests\gen_fixtures.py                              :: 6 正常 + 8 坏包（需 aapt2 + android.jar）
 python tests\gen_signed_fixtures.py                        :: v1/v2/v3 三个签名夹具
 python tests\gen_big_arsc.py                               :: 19.7 MB 真 arsc + deflate 变体
 python tests\gen_container_fixtures.py --real <xapk>       :: 坏容器 / 坏 HAP
 
-python tests\verify_apkinfo.py tests\fixtures\generated\*.apk                    :: 6/6
-python tests\verify_apkinfo.py tests\fixtures\real\*.apk                         :: 3/3
+python tests/verify_apkinfo.py tests/fixtures/generated/*.apk                    :: 6/6
+python tests/verify_apkinfo.py tests/fixtures/real/*.apk                         :: 3/3
+:: 应用名语言默认跟系统 UI 语言；脚本/测试可用 APKSX_LOCALE=zh-CN|en-US|fil-PH 覆盖（verify_apkinfo.py 也读它）
 python tests\verify_signature.py --glob "tests\fixtures\generated\signed\*.apk"   :: 3/3
 python tests\verify_container.py "tests\fixtures\real\*.xapk"                    :: 2/2
 python tests\verify_hap.py "tests\fixtures\real\*.hap"                           :: 2/2
-out\x64\propsheet_model_test.exe --selftest                                      :: 82 ok / 0 fail
+out\x64\propsheet_model_test.exe --selftest                                      :: 95 ok / 0 fail
 out\x64\thumbtest.exe --dir tests\fixtures\generated --repeat 1 --json           :: 1 个预期失败
 out\x64\thumbtest.exe --shell --file <pkg>                                       :: 走 Explorer 同一条管线
 powershell -File tools\probe-page.ps1 -ApkPath <pkg>                             :: 当前 DPI 下属性页是否裁字（0=过）
@@ -141,7 +142,10 @@ M5 R-0014），收口后还有两轮改动：**图标 v2（R-0015）**、**功�
 
 ## 8. 下一步（按价值排序）
 
-1. **代码签名**（OV/EV 待定，见 design.md §8）：v1 无证书，SmartScreen 会提示"未知发布者"。
+1. ~~代码签名~~ —— 已决（2026-12-21）**不做**：项目不做产品化，不投入证书/签名成本，发版保持未签名；
+   开机首次延迟的归因（智能应用控制 SAC 云信誉查询）与用户侧缓解记在
+   [limitations/first-launch-delay.md](limitations/first-launch-delay.md)（R-0026），不再作为待办。
+   属性页页脚耗时已改读 `diagnostics.elapsedMs`，不再把进程启动延迟算成解析耗时。
 2. **`/ALLUSERS` 整机安装再跑一轮验收**：`.iss` 的提权分支只在人工安装时走过，自动化里弹 UAC 会卡会话。
 3. **修 `proptest.exe`**：本机（Windows 11 26300）`PropertySheetW` 立即返回 −1，换 M4 旧 DLL 同样失败；
    在修好之前，属性页验收用真实资源管理器对话框截图。

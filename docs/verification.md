@@ -175,6 +175,10 @@ reg query "HKCR\.apk\DefaultIcon" /ve
 | R-0012 | 2026-11-04 | M4d | 鸿蒙 `.hap`：`module.json` + `$media:` 三级图标启发式；2/2 与 `module.json` 一致；3 个坏 HAP | §20 | `$string:`（当时未做，R-0013 已补）、layered 合成 |
 | R-0013 | 2026-11-04 | M4d | 应用名解析（RestoolV2 `resources.index`）+ 范围裁剪（ADR-0006）+ 信息页"未实现"口径；`刷题宝`/`LibreTV` 2/2 | §21 | 多语言限定词、Restool v1 老索引、id→文件名、`.hsp`、HAP 签名 |
 | R-0014 | 2026-11-04 | M5 | 交付打磨：Inno 安装器（按用户零 UAC）装→卸零残留、三枚格式图标（16–256 五档）+ `DefaultIcon`、VERSIONINFO 1.0.0.0、诊断/缓存/语言命令、中英双语属性页；全套回归 6/6·3/3·3/3·2/2·2/2·71 ok | §22 | `/ALLUSERS` 实跑、代码签名、ProcMon 复跑、`proptest` 修复 |
+| R-0025 | 2026-12-21 | M5 之后（图标修复） | 资源路径混淆成 `r/` 时候选不再被前缀白名单丢弃（qq/wechat 错图修复）；只有 XML 的图标读图层引用回 arsc 解光栅；新增夹具 `f_obfuscated` / `f_adaptive_only`；夹具断言 202、`thumbtest` 6/1 与 5/1、`verify_apkinfo` 6/6、selftest 0 | §33 | Explorer 实机截图、Arm64、更多混淆形态（[limitations B1–B10](limitations/apk-icon-special-cases.md)） |
+| R-0026 | 2026-12-21 | M5 之后（首次启动延迟 / UI） | 首次延迟归因 SAC 云信誉查询（新哈希 exe 3.0 s vs 已知签名副本 78 ms；自签+本地信任根仍 2.2–3.1 s；本机 SAC=评估模式）；页脚改用 `diagnostics.elapsedMs`；属性页页头加 GitHub SysLink + 安装器支持链接；**代码签名已决不做**（不产品化、发版保持未签名；延迟仅记录，见 limitations/first-launch-delay.md） | §34 | Explorer 实机截图、Arm64 |
+| R-0027 | 2026-12-21 | M5 之后（应用名修复） | wecom.apk 应用名 `Ng Com` → `WeCom`：三字母语言（`fil`）高位打包码被当成默认配置；`UnpackLocaleChars` 按 AOSP 解包并合并到 `arsc.h`；`f_png` 加 `values-fil` 夹具（ci 同步）；verify_apkinfo generated 6/6 · ci 5/5 · real_sample 3/3，gen_fixtures 202 checks，selftest 0 | §35 | 三字母地区码（无样本）、Arm64 |
+| R-0028 | 2026-12-21 | M5 之后（应用名本地化） | 应用名按系统 UI 语言挑 arsc 翻译（精确 lang-COUNTRY > 同语言无地区 > 同语言其它地区 > 默认；`in/iw/ji` 归一；`APKSX_LOCALE` 可覆盖）：wecom 中文系统 → 企业微信、en → WeCom、fil → Ng Com；wechat 微信/WeChat；verify_apkinfo 按目标语言对 aapt2 的 application-label-* 校验（generated 6/6 跨 6 种 locale、real_sample 3/3）；selftest 95 ok | §36 | script 子标签不参与匹配、三字母地区码、Arm64 |
 
 ## 10. R-0002 详细记录（M1，2026-11-03）
 
@@ -1928,3 +1932,159 @@ probe: OK (no clipped text)      → exit 0
 2. 只在 168 DPI 上验过；96 DPI 的行为由代码路径推断为不变（宿主字体就是 96 DPI 的，原 MulDiv 是恒等），
    没有实机复跑。
 3. Arm64 未跑。
+
+## 33. R-0025 记录（图标解析：资源路径混淆 / XML 图层引用，2026-12-21）
+
+### 现象
+
+`tests/fixtures/real_sample/` 三个真实包里 qq.apk / wechat.apk 的缩略图与属性页页头图标不是 launcher 图标：
+`apkinfo --json` 给出 `assets/loading/icon_loading_black.png`（60×60）与
+`assets/flutter_assets/packages/biz_base/assets/icons_certification_business.png`（48×48）；wecom.apk 正常。
+
+### 原因
+
+1. qq.apk（40,231 条目，38,906 个在 `r/` 下，`res/` 为 0）与 wechat.apk（19,540 条目，17,510 个在 `r/` 下）
+   的资源路径被混淆成 `r/<短目录>/<短名>`（AndResGuard / MT·NP 资源混淆形态）`[实测]`。
+2. manifest `android:icon` 引用（QQ `@0x7f081ee7`、微信 `@0x7f0d0001`）经 arsc 解出的路径是对的
+   （`--diag on` 日志：`arsc streaming: 8870788 bytes table, 1 candidates` /
+   `6037264 bytes table, 4 candidates`），但第 3 步的 `IsPlausibleResPath()` 只认 `res/`、`base/res/`、
+   `assets/` 前缀，候选全被丢弃。
+3. 落到第 5 步启发式（`res/`、`base/res/`、`assets/` 下 basename 以 `ic_launcher`/`app_icon`/`icon` 开头），
+   `assets/` 里以 `icon` 开头的文件被选中。
+
+### 修复（`src/core/apk_icon.cpp`）
+
+1. arsc 候选不做前缀白名单，按条目名找（只按中央目录偏移读，不落盘）；白名单只留给启发式，
+   去掉 `assets/`，文件名收紧为 `ic_launcher` / `ic_launcher_round` / `app_icon` / `icon` 及
+   `ic_launcher_*` / `app_icon_*`。
+2. 候选只剩 XML（adaptive-icon / layer-list / bitmap）时，读图层 `android:drawable` / `android:src`
+   引用回 arsc 解光栅（`<foreground>` 优先）；再退同名光栅，stem 改为精确相等（前缀匹配对混淆后的
+   `a.xml` 会命中任意 `a*` 文件）。
+3. 夹具（`tests/gen_fixtures.py`）：`f_obfuscated.apk`（`res/` → `r/e/`，arsc 字符串等长替换）、
+   `f_adaptive_only.apk`（只有 anydpi-v26 XML + drawable 前景）；本机缺 `tests/fixtures/real/` 时保留
+   MANIFEST 已发布的 `real` 清单；`tests/fixtures/.gitignore` 忽略 `real_sample/`。
+
+### 证据
+
+| 项 | 结果 |
+| --- | --- |
+| qq.apk | `r/b/icon.png` 144×144（修前 `assets/loading/icon_loading_black.png` 60×60） |
+| wechat.apk | `r/an/a.png` 432×432（修前 `assets/.../icons_certification_business.png` 48×48） |
+| wecom.apk | 不变：`res/drawable-xxxhdpi-v4/ww_ic_launcher.webp` |
+| 生成夹具 | `f_obfuscated` → `r/e/mipmap-xxxhdpi-v4/ic_launcher.png`；`f_adaptive_only` → `res/drawable-xxxhdpi-v4/ic_launcher_fg.png` 432×432；其余 4 个不变 |
+| `python tests/gen_fixtures.py` | 202 项断言通过（原 141） |
+| `thumbtest --dir tests/fixtures/generated --repeat 1` | `count=6 failed=1`（`f_noicon` 预期失败） |
+| `thumbtest --dir tests/fixtures/ci --repeat 1` | `count=5 failed=1`（CI 基线未变） |
+| `python tests/verify_apkinfo.py tests/fixtures/generated/*.apk` | 6/6 matched |
+| `propsheet_model_test.exe --selftest` | exit 0 |
+
+### 未验证
+
+1. Explorer 实机视觉：`out/x64` 已重编，但没有把新二进制装到 `E:\PROGRAMS\apk-shell-ext` 做实机截图。
+2. Arm64 未跑（纯逻辑改动；CI 的 `thumbtest` 只跑 `tests/fixtures/ci` 的 5 个样本，不含新夹具）。
+3. 只有 qq / wechat 两个混淆样本；其它未处理形态登记在
+   [limitations/apk-icon-special-cases.md](limitations/apk-icon-special-cases.md)（B1–B10）。
+
+## 34. R-0026 记录（首次启动延迟归因 SAC + 页脚口径 + 项目主页链接 + 签名接入，2026-12-21）
+
+### 首次启动延迟的归因（补充 §2 的调查）
+
+现象：开机后第一次右键 → 属性窗口晚数秒，信息页「解析用时」也变长；手动重启 explorer 后正常。
+
+同机 A/B（每次都换新哈希的 `apkinfo.exe` 副本 / 新 DLL 副本，避免命中会话内缓存）：
+
+| 变体 | 首次 | 第二次 |
+| --- | --- | --- |
+| 未签名新哈希 exe | 2967 / 2982 / 3099 ms | 87 / 92 / 117 ms |
+| 新哈希 `apkprop.dll` 副本 `LoadLibraryW` | 1871 / 2815 ms | 3 / 5 ms |
+| `hostname.exe` 原样副本（已知签名哈希） | 78 ms | 18 ms |
+| `hostname.exe` 追加字节（新哈希、签名失效） | 2736 ms | 17 ms |
+| 自签名 + 加入 CurrentUser 根与受信任发布者（新哈希 exe） | 2162 / 3116 ms | 146 ms |
+
+结论：不是"有没有签名/磁盘冷缓存"，是 **Windows 智能应用控制（Smart App Control）** 的云信誉查询——
+本机 `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy\VerifiedAndReputablePolicyState = 2`（评估模式）；
+自签名即使被本地信任根接受也照样慢，因为 SAC 查的是微软云信誉而不是本机信任链。
+第三方记录一致：Starward #1388 实测 SAC 评估/打开状态首次 15–24 s、关闭后 1.7 s；SAC「打开」时未签名程序直接被阻止 `[上游]`。
+CodeIntegrity/Operational 无 3033/3076 命中（不是 WDAC/驱动拦截）`[实测]`。
+
+**本机缓解**：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制 → 关闭（`windowsdefender://smartapp`），延迟立即消失。
+**决策（2026-12-21）**：项目不做产品化、不在用户体验问题上投入证书/签名成本，**不做代码签名、不做预热，
+发版保持未签名**；本问题**仅记录**在 [limitations/first-launch-delay.md](limitations/first-launch-delay.md)。
+曾短暂试做过签名基础设施（`tools\sign.ps1` + CI secrets 注入 + tag 强制）并已验证脚本可用，随后按上述决策
+整段撤回（commit 记录在案）；上表实验也说明即使买 CA 证书，全新二进制在建信誉前仍可能首次被查询。
+测试用自签证书已从 CurrentUser 的 My / Root / TrustedPublisher 删除。
+
+### 页脚口径改用 `diagnostics.elapsedMs`
+
+`prop_page.cpp` 的 `WorkerThread` 不再用 `GetTickCount64` 墙钟报解析用时（它把 `CreateProcess` 的进程启动、
+含 SAC 首见延迟一并算进去）：优先用 worker JSON 的 `diagnostics.elapsedMs`（只含 worker 内打开/解析/哈希），
+字段缺失才退回墙钟；`ParsedDone` / `HashDone` 格式改为 `%.1f ms`。
+实测 worker `elapsedMs`：qq 16.14 / wechat 11.52 / wecom 21.95 ms（合成夹具 < 1 ms）。
+
+### 界面：GitHub 项目主页链接
+
+1. **属性页页头右上角**：原生 SysLink（`GitHub`），`WM_NOTIFY` 的 `NM_CLICK`/`NM_RETURN` 用固定 URL 调
+   `ShellExecuteW(open, https://github.com/MWTJC/apk-shell-ext)`（不解析控件文本里的 href）。
+   布局纯函数：`LayoutMetrics.link_width`（文字宽 + 余量）；只在文字区还剩 ≥ 80 DIP 时占位，否则整块让给标题
+   （窄页隐藏）。不改既有黄金值（`link_width = 0` 时布局与旧版逐像素一致）；`propsheet_model_test` 新增 6 条断言。
+2. **安装器/系统"设置→应用"**：`[Setup]` 增 `AppPublisherURL` / `AppSupportURL` / `AppUpdatesURL`
+   （仓库 / issues / releases），写入卸载项的"帮助/支持/更新"链接，零代码。
+
+### 代码签名：试做后撤回（2026-12-21 决策：不做）
+
+- 当日曾新增 `tools\sign.ps1`（PFX/指纹证书源、SHA-256 + RFC 3161 时间戳、幂等、`-Require`）、
+  `pack.cmd` 签名钩子、CI secrets 注入与 tag 缺证书即失败；本机自测通过（无证书 skip rc=0、`-Require` rc=1、
+  自签签名 `Valid`、重跑 `already signed`）。
+- 随后确定项目不做产品化、不投入证书/签名/UX 成本：**以上签名相关文件与 CI 步骤全部撤回**
+  （`tools\sign.ps1` 删除，`pack.cmd` 与 `build.yml` 恢复原样），发版按无签名进行。
+  留存的只有口径修正（`diagnostics.elapsedMs`）、GitHub 链接、安装器 URL 与 FAQ 说明。
+
+### 回归
+
+`propsheet_model_test --selftest` exit 0（含 6 条新链接断言）；`thumbtest --dir tests/fixtures/ci` count=5 failed=1；
+`apkinfo` qq → `r/b/icon.png` 144×144。
+
+### 未验证
+
+1. 属性页新布局/链接未在真实 Explorer 窗口里目视确认（需要重装或重启 explorer），用户确认后补截图。
+2. Arm64 未跑。
+
+## 35. R-0027 记录（wecom.apk 应用名解析成「Ng Com」：三字母语言打包码，2026-12-21）
+
+- 现象：1.0.4 的 `apkinfo --json` / 属性页把 `tests/fixtures/real_sample/wecom.apk` 的应用名解析成 `Ng Com`；
+  `aapt2 dump badging` 给的是 `application-label:'WeCom'`（默认配置），`application-label-fil:'Ng Com'`（菲律宾语）。
+- 根因：`ResTable_config` 的 language/country 各 2 字节；三字母语言（如 `fil`）用高位打包
+  （`byte0 = 0x80 | (c2-base)<<2 | (c1-base)>>3`，`byte1 = (c1-base)<<5 | (c0-base)`，对应 AOSP
+  `packLanguageOrRegion`）。旧 `UnpackLocaleChars` 遇到非 ASCII 字节直接返回空串（原注释「M2 先按原样跳过」），
+  于是 `(fil)` 被当作**默认配置**；label 选择里默认配置并列时按值字典序，`Ng Com` < `WeCom` 胜出。
+- 修复：`src/core/arsc.h` 提供共享 `UnpackLocaleChars(p, base)`（语言基 `'a'`、地区基 `'0'`），
+  `arsc.cpp` 与 `arsc_stream.cpp` 删除各自副本并改用它；`locales` 汇总里也正确出现 `fil`
+  （注意位序别写反，否则解出 `lif`）。
+- 夹具：`tests/gen_fixtures.py` 的 `f_png` 增 `res/values-fil/strings.xml`（`Filipino Label`），
+  默认 label 必须仍为 `PNG Icon Demo`；重生成（202 checks passed），CI 夹具 `tests/fixtures/ci/f_png.apk`
+  同步为新字节（4557 B），`ci/README.md` 表格同步。
+- 验证：wecom → `WeCom`（locales 含 `fil`）；wechat `WeChat`、qq `QQ`；
+  `verify_apkinfo.py`：generated 6/6、ci 5/5、real_sample 3/3（与 aapt2 含 application-label 全一致）；
+  `thumbtest` generated 6/1（f_noicon 预期）、ci 5/1；`propsheet_model_test --selftest` exit 0。
+- 未验证：Arm64；三字母**地区**码（按 `'0'` 基打包）没有真实样本，按 AOSP 算法实现但未实测。
+
+## 36. R-0028 记录（应用名按系统 UI 语言挑翻译，2026-12-21）
+
+- 需求：安装包有对应语言的翻译时，应用名跟**系统语言**显示（如中文系统显示「企业微信」，英文系统显示「WeCom」）；
+  没注明就退回默认配置。
+- 实现：
+  - `src/core/arsc.h`：`NormalizeLocaleLanguage`（`in/iw/ji` → `id/he/yi`）、`NormalizeLocaleCountry`、
+    `LocaleMatchScore`（精确 lang-COUNTRY 15 / 同语言无地区 12 / 同语言其它地区 11 / 默认配置 1 / 不匹配 0）、
+    `PickLocalizedString`（最高分胜；同分先比地区码再比值字典序，保证确定性）。
+  - `src/core/apk_info.cpp`：`CurrentLabelLocale` 用 `GetUserDefaultUILanguage()` + `LCIDToLocaleName`
+    取 BCP-47 标签（`zh-Hans-CN` 拆成 `zh`+`CN`，4 字母 script 不参与匹配）；`APKSX_LOCALE=zh-CN`
+    可覆盖（脚本/测试用）；label 选择改调 `PickLocalizedString`。
+  - 不跟属性页界面语言开关（`--lang`）走：界面只有 zh/en 文本，而安装包可能有 ja/ko/fil 等翻译。
+- 验证（本机，x64 Release）：
+  - `wecom.apk`：系统默认（zh-CN）/`zh-CN`/`zh-Hans-CN`/`zh_CN` → `企业微信`；`en-US`/`ja-JP`/`fr-FR`/`zh-TW` → `WeCom`；
+    `fil-PH` → `Ng Com`。`wechat.apk`：zh-CN → `微信`、en-US → `WeChat`。`qq.apk` → `QQ`（literal label）。
+  - `verify_apkinfo.py` 改为解析 aapt2 badging 的全部 `application-label-*` 并按同一规则算期望值
+    （`APKSX_LOCALE` 或 Windows UI 语言）：generated 6/6（zh-CN/zh-SG/zh-TW/en-US/fil-PH/fr-FR）、
+    ci 5/5、real_sample 3/3（zh-CN/en-US/fil-PH）。
+  - `propsheet_model_test --selftest` 95 ok（新增 8 条语言选择断言）；`thumbtest --dir tests/fixtures/ci` count=5 failed=1。
+- 未验证：script 子标签不参与匹配（`zh-Hant` 与 `zh-Hans` 只能靠地区区分）；三字母地区码无样本；Arm64。

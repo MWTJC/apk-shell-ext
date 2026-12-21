@@ -95,6 +95,7 @@ flowchart LR
 3. **TD-001 已在 M2 关闭**（2026-11-04）：改为对 Stored 的 arsc 流式跳读；19.7 MB 真表 0.7–1.5 ms。
    遗留项是 deflate 的大 arsc（TD-002）。
 4. adaptive icon 在本阶段用"同名光栅回退"，不做图层合成（原计划 M2 合成）。
+   （2026-12-21 起改为先读 XML 图层引用再退同名光栅，见 [R-0025](verification.md)）
 
 验收数字见 [verification.md §10](verification.md)：冷 P50 8.2 ms / P95 14.9 ms（100 个包），
 热 P50 1.3 ms；真实 Explorer 管线冷 12–21 ms（首次含 dllhost 启动 100–160 ms）。

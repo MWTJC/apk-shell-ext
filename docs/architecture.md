@@ -59,10 +59,20 @@ flowchart LR
 1. 读 EOCD → 中央目录（不读本地头）
 2. 定位 AndroidManifest.xml 条目 → 只解析到 <application android:icon=…>（AXML）
 3. 定位 resources.arsc → 字符串池 + 目标资源 ID 的 type/spec（分段读，见 P3）
-4. 候选优先级：mipmap-xxxhdpi > xxhdpi > xhdpi > hdpi > mdpi > 任意 density；
-   同时接受 res/drawable-* 与 adaptive icon 的 foreground（M2 起支持合成）
-5. 解压该条目 → WIC 解码（PNG/WebP/JPEG）→ 等比缩放、居中、透明底
-6. 落自建缓存（失败也落"负缓存"，带 24h 过期）
+4. 候选优先级：光栅在前 → 路径含 /mipmap 优先 → 密度高优先（密度一律取 arsc 配置，
+   不信任路径限定词）；候选路径按 arsc 原样找条目，**不做 res/ 前缀限制**——资源混淆
+   （AndResGuard / MT·NP）会把 res/x/y.png 改成 r/<短目录>/<短名>，aapt2 缩短则是
+   res/<短名>.png `[实测 qq/wechat]`
+5. 候选只有 XML（adaptive-icon / layer-list / bitmap）时：读图层元素上的
+   android:drawable(0x01010199) / android:src(0x01010119) 引用回 arsc 解光栅
+   （<foreground> 优先）；再退同名光栅（stem 精确相等）。图层合成不做
+6. 解压该条目 → WIC 解码（PNG/WebP/JPEG）→ 等比缩放、居中、透明底
+7. 落自建缓存（失败也落"负缓存"，带 24h 过期）
+
+启发式兜底（arsc 缺失/损坏时）只认 `res/`、`base/res/` 下精确的 launcher 文件名
+（`ic_launcher` / `ic_launcher_round` / `app_icon` / `icon` 及 `ic_launcher_*` / `app_icon_*`）；
+`assets/` 不参与——实测 qq/wechat 的 `assets/loading/icon_loading_black.png` 等曾顶替 launcher 图标。
+未处理的安装包特例登记在 [limitations/apk-icon-special-cases.md](limitations/apk-icon-special-cases.md)。
 ```
 
 ### 2.2 `apkprop.dll`
@@ -152,6 +162,12 @@ apkinfo.exe --lang zh|en|auto                属性页语言（写 HKCU\Software
 `.hap` 的 API 号只出现在 `hap.minAPI/targetAPI`：`app.minSdk/targetSdk` 对 HAP 留空，鸿蒙的 API 版本与 Android 的 SDK 不是一回事。
 
 字段只增不改；破坏性变更升 `schema`。缺字段一律省略而不是 `null`，便于 UI 判断。
+
+**`app.label` 的语言（2026-12-21）**：清单里是资源引用时，按**系统 UI 语言**（`GetUserDefaultUILanguage()`）
+从 arsc 候选里挑翻译——精确 `lang-COUNTRY` > 同语言无地区 > 同语言其它地区（同分取字母序靠前的地区）
+> 默认配置；Android 旧语言码 `in/iw/ji` 归一成 `id/he/yi`；忽略 script 子标签（`zh-Hans-CN` 只按 `zh`+`CN`）。
+`APKSX_LOCALE=zh-CN` 可覆盖（脚本/测试用，属性页不读它）。不跟属性页界面语言开关（`--lang`）走：
+界面是 zh/en 两套文案，而安装包可能有 ja/ko/fil 等翻译。
 
 **`signature` 的语义（M2 落地时的约定）**
 
@@ -273,7 +289,7 @@ HKCR\.apk\DefaultIcon
 | --- | --- |
 | 包损坏 / 不是 ZIP | 缩略图返回默认图标；属性页显示"不是有效安装包" |
 | ZIP 炸弹 | 条目数 ≤ 65535、单条目解压 ≤ 64 MB、总解压 ≤ 512 MB，超限直接判非法 |
-| 路径穿越条目名（`..\`、绝对路径） | 一律不解压到磁盘（只流式读），并对候选名做白名单（`res/`、`base/res/`、`Payload/`、`resources/`） |
+| 路径穿越条目名（`..\`、绝对路径） | 一律不解压到磁盘（只流式读）；前缀白名单只用于启发式猜路径（`res/`、`base/res/`，不含 `assets/`），arsc/manifest 给出的路径按条目名读、不落盘（[formats.md §8](formats.md)） |
 | worker 崩溃 | 属性页显示"解析器异常退出（code）"，Explorer 不受影响 |
 | 恶意 APK 图标 | 解码走 WIC（系统库，已打补丁），不引入自有 PNG/WebP 解码器（避免重演 libwebp CVE-2023-4863） |
-| 杀软误报 | 二进制做 VERSIONINFO + 签名（M5）；不写自启动、不联网、不注入 |
+| 杀软误报 / 首次启动检查 | 二进制带 VERSIONINFO、**不做代码签名**（发版保持未签名，2026-12-21 决定；见 [limitations/first-launch-delay.md](limitations/first-launch-delay.md)）；不写自启动、不联网、不注入。开机后首次 ~3 s 的延迟来自 Windows 智能应用控制（SAC）的云信誉查询，不是本扩展代码（R-0026） |

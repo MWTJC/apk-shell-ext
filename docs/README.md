@@ -10,12 +10,13 @@
 | [architecture.md](architecture.md) | 组件与进程边界、三个产物的契约、JSON schema v1、注册表契约、缓存 | 写代码前 |
 | [formats.md](formats.md) | 安装包的容器/manifest/资源表/图标位置矩阵与安全限额（v1 实做 APK 家族 + HAP；AAB/IPA/APPX 保留结构备查） | 做 M4 时 |
 | [roadmap.md](roadmap.md) | **M0–M5 阶段**、每阶段交付/验收/退出条件与实施记录、风险登记、技术债、DoD | 每次开工前 |
-| [verification.md](verification.md) | 把"无感"变成可复现的数字：ProcMon 配方、耗时/内存判据、R-0001~R-0014 记录表 | 每阶段收尾 |
+| [verification.md](verification.md) | 把"无感"变成可复现的数字：ProcMon 配方、耗时/内存判据、R-0001~R-0028 记录表 | 每阶段收尾 |
 | [m5-delivery.md](m5-delivery.md) | M5 交付：Inno 安装器、格式图标、VERSIONINFO、i18n、装好之后的命令；含未做清单 | 用/改交付形态前 |
 | [install.md](install.md) | 用户手册：装/卸/静默/便携/清缓存/开诊断/FAQ（会随安装包落到安装目录） | 装或卸之前 |
 | [development.md](development.md) | **开发与构建**：工具链发现、打包与版本号同步、夹具与验收命令、当前阶段、接力说明、变更纪律 | 要改代码 / 接手项目 |
 | [release.md](release.md) | **发布流程**（tag 驱动，CI 执行）：版本号规则、发版命令、本地预检与手工兜底 | 每次发版 |
 | [adr/](adr/README.md) | 架构决策（缩略图接口、禁止项、worker、技术栈、隔离宿主、格式范围、分发与安装形态、功能开关与升级策略、双架构与分包、CI 形态） | 想推翻某个约束前 |
+| [limitations/](limitations/README.md) | **已知局限与特例登记**（只记录不排期）：图标定位尚未处理的安装包特例（B1–B10）、开机首次右键延迟（SAC 云信誉查询，不做签名）等 | 遇到奇怪的包/现象时 |
 
 ## 写作约定
 

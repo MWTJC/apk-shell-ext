@@ -31,6 +31,12 @@ CI 之后会：`build (x64)` + `build (arm64)` → `package`（两个安装包 +
 
 **手工兜底**：CI 不可用时按 §1 → §2 走原流程（本地产包、手工上传）。
 
+## 0c. 代码签名（不做）
+
+已决（2026-12-21）：项目不做产品化，**不做代码签名**，发版保持无签名；开机首次右键延迟（智能应用控制
+SAC 云信誉查询）**仅记录**，不做预热/自启动，见 [limitations/first-launch-delay.md](limitations/first-launch-delay.md)。
+顺序：`tools\pack.cmd x64` 直接出 `out\dist\apk-shell-ext-setup-<ver>-x64.exe`，未经签名步骤。
+
 ## 0. 版本号只有一个来源
 
 `src/version.h`：
@@ -130,7 +136,8 @@ Windows 资源管理器扩展：让 .apk / .xapk / .hap 显示应用自己的图
 - …
 
 ## 已知问题
-- 安装包没有代码签名，SmartScreen 会提示"未知发布者"，点"更多信息 → 仍要运行"。
+- 安装包没有代码签名（发版保持未签名），SmartScreen 会提示"未知发布者"，点"更多信息 → 仍要运行"。
+- 开机后第一次右键属性可能晚数秒（Windows 智能应用控制云信誉查询，与扩展解析无关）。
 - `.apk/.xapk/.hap` 没有默认打开方式，右键属性时偶尔会闪过系统的"选择一个应用以打开文件"，
   与本扩展无关。
 
@@ -165,7 +172,7 @@ README 里的下载链接写的是 `https://github.com/mwtjc/apk-shell-ext/relea
 
 ## 6. 以后什么时候值得上 CI
 
-- 需要**代码签名**（证书在云端，构建机不应存私钥）；
+- 若将来做**代码签名**（2026-12-21 已决本阶段不做，见 [limitations/first-launch-delay.md](limitations/first-launch-delay.md)）；
 - 需要**多机/多版本 Windows** 的回归（现在只有一台真机跑验收）；
 - 发布频率高到"每次手工打包"成负担。
 

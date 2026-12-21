@@ -27,8 +27,8 @@
 2. **`AndroidManifest.xml`**：AXML 头 `0x00080003`；取 `<application>` 的 `android:icon`（可能是资源引用 `@0x7f…`，也可能是字面路径）。
 3. **`resources.arsc`**：`RES_TABLE_TYPE` → `RES_STRING_POOL_TYPE`（全局字符串池）→ `RES_TABLE_PACKAGE_TYPE`（按 package id，通常是 0x7f）→ 目标 `RES_TABLE_TYPE_TYPE`（每种 density 一组）。
 4. **签名**：v2/v3 在 `APK Signing Block`（中央目录前），v1 在 `META-INF/*.RSA`。v1 解析代价高，属性页只做"方案列表 + 证书摘要"，证书用 `CryptQueryObject`/`CertGetNameString`。
-5. **图标候选**：优先 `mipmap`，其次 `drawable`；density 优先级 xxxhdpi > xxhdpi > xhdpi > hdpi > mdpi > nodpi > anydpi（anydpi 通常是 adaptive XML）。
-6. **adaptive icon**：`<adaptive-icon><background/><foreground/></adaptive-icon>`，两层都是资源引用（可能是颜色或图片）。M2 支持合成（前景居中叠背景），失败回退纯前景。
+5. **图标候选**：光栅优先 → 路径含 `/mipmap` 优先 → density 高优先（xxxhdpi > xxhdpi > xhdpi > hdpi > mdpi > nodpi > anydpi；density 取 arsc 配置，不靠路径限定词）。**路径不做 `res/` 前缀过滤**：AndResGuard / MT·NP 的资源混淆把 `res/x/y.png` 改成 `r/<短目录>/<短名>`（实测 qq.apk 40,231 条目里 38,906 个在 `r/` 下 `[实测]`），aapt2 `--shorten-resource-paths` 则得到 `res/<短名>.png`（仍 `res/` 开头 `[实测]`）。
+6. **XML 图标**（`adaptive-icon` / `layer-list` / `bitmap`）：候选只命中 XML 时，先读图层元素上的 `android:drawable` / `android:src` 引用回 arsc 解光栅（`<foreground>` 优先；背景是 `@color` 解不出就跳过），再退"同名光栅"（stem 精确相等，不用前缀匹配）。**不做图层合成**；纯矢量（`<vector>`）仍失败。未处理特例见 [limitations/apk-icon-special-cases.md](limitations/apk-icon-special-cases.md)。
 
 **split APK 处理（M4a 已落地，见 [verification.md R-0011](verification.md)）**：`.apks/.xapk/.apkm` 外层有
 `base.apk` + `split_config.*.apk` + 可选 `icon.png`/`manifest.json`。v1 只读 `base.apk`，不做跨 split 合并。
@@ -108,6 +108,8 @@ candidates = 各格式 reader 产出的 (资源路径, 密度/尺寸, 是否 ada
 
 **尺寸上限**：只解码到 ≤ 512×512 的源图（防止 4K 图标拖慢首次缩略图）；需要更大时由属性页请求 worker 出图。
 
+**路径与 XML**：arsc 解析出的路径原样接受（只要求它是 ZIP 里的条目、按中央目录偏移读、不落盘）；路径前缀白名单只用于"按文件名猜"的启发式兜底，且只认 `res/`、`base/res/`（不含 `assets/`）与精确的 launcher 文件名（§2 第 5–6 条）。XML 图标按图层引用回 arsc 取光栅，不合成。
+
 ## 8. 安全限额（所有格式共用）
 
 | 限额 | 值 | 目的 |
@@ -117,7 +119,7 @@ candidates = 各格式 reader 产出的 (资源路径, 密度/尺寸, 是否 ada
 | 总解压量 | ≤ 512 MB | 防累积炸弹 |
 | 单个 manifest/arsc 读取 | ≤ 32 MB | 防"资源表塞满整个包" |
 | 递归深度（ZIP 套 ZIP） | ≤ 2 | `.apks`/`.appxbundle` 够用 |
-| 路径白名单 | 只认 `res/ base/res/ Payload/ resources/ Assets/ META-INF/` 及根 manifest | 防路径穿越与意外读 |
+| 路径白名单 | 只用于启发式猜路径：`res/`、`base/res/`（不含 `assets/`）；arsc / manifest 给出的路径不限制前缀，按条目名读中央目录条目、不落盘 | 防启发式乱读；混淆包（`r/…`）必须能按 arsc 路径取到图标 |
 | 名称非法字符 | 一律按 ordinal 处理，不落盘 | 防 NTFS 特殊名/ADS |
 | 解析总时限 | worker 8 s 自杀 | 防挂死 |
 

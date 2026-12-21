@@ -181,7 +181,11 @@ B2 不能靠感觉，写成工具判据（[verification.md](verification.md)）�
   见 [m5-delivery.md](m5-delivery.md) §2 与 [verification.md R-0015](verification.md)。
 - 缩略图是否叠加"类型角标"（APK/IPA/HAP 小标记），还是保持纯净。
 - ~~MSIX/APPX 是否纳入~~ —— 已决：**不做**（[ADR-0006](adr/0006-format-scope-cut.md)，2026-11-04）。
-- 是否购买代码签名证书（EV/OV）：影响 SmartScreen 与杀软误报率；APK-Info 至今仍有误报 `[上游]`。
+- ~~是否购买代码签名证书（EV/OV）~~ —— 已决（2026-12-21）：**不做代码签名**。项目不做产品化、不在
+  用户体验问题上投入证书/签名/维护成本，发版保持未签名（SmartScreen 提示"未知发布者"、首次启动延迟均接受现状）。
+  首次启动延迟的根因是智能应用控制（SAC）的云信誉查询，归因与用户侧自助说明记在
+  [limitations/first-launch-delay.md](limitations/first-launch-delay.md) 与 [verification.md R-0026](verification.md)；
+  APK-Info 至今仍有误报 `[上游]`。
 - ~~缩略图缓存是否允许用户"按目录清理"~~ —— 已决（M5）：**不做**按目录清理，只提供全局
   `apkinfo --clear-cache` / `--cache-info`；缓存键含解析器版本，升级即整体失效。
 - 安装形态（自研 vs 现成安装器、按用户 vs 整机）—— 已决（M5）：[ADR-0007](adr/0007-inno-setup-per-user-install.md)。
