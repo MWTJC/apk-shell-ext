@@ -63,6 +63,19 @@ constexpr int kIdLabel = 1007;
 constexpr int kIdPackage = 1008;
 constexpr int kIdVersion = 1009;
 constexpr int kIdSeparator = 1010;
+constexpr int kIdLink = 1011;
+
+constexpr wchar_t kProjectUrl[] = L"https://github.com/MWTJC/apk-shell-ext";
+
+// SysLink 的文本是标记：<a href="…">文字</a>。文字随界面语言（中英都是 GitHub）。
+std::wstring ProjectLinkMarkup() {
+  std::wstring markup = L"<a href=\"";
+  markup += kProjectUrl;
+  markup += L"\">";
+  markup += apksx::Tr(apksx::Str::LinkProject);
+  markup += L"</a>";
+  return markup;
+}
 
 constexpr int kMenuCopyValue = 2001;
 constexpr int kMenuCopyPair = 2002;
@@ -151,6 +164,7 @@ struct PageState : std::enable_shared_from_this<PageState> {
   HWND package_view = nullptr;
   HWND version_view = nullptr;
   HWND separator = nullptr;
+  HWND link_view = nullptr;
   HWND status_view = nullptr;
   HWND hash_button = nullptr;
   HWND copy_button = nullptr;
@@ -189,6 +203,16 @@ void RefreshView(HWND hwnd);
 
 // ------------------------------------------------------------------ 线程侧
 
+// worker 自测的耗时（JSON 的 diagnostics.elapsedMs）：只含 worker 进程内的
+// 打开/解析/哈希，不含 CreateProcess 的进程启动（开机后首次见未知二进制时可能是数百
+// 毫秒到数秒的云信誉查询，见 verification.md R-0026）。字段缺失时退回页面侧墙钟。
+double WorkerReportedMs(const apksx::json::Value& doc, double fallback_ms) {
+  const apksx::json::Value* diag = doc.Find("diagnostics");
+  const apksx::json::Value* ms = diag == nullptr ? nullptr : diag->Find("elapsedMs");
+  if (ms != nullptr && ms->is_number()) return ms->as_number();
+  return fallback_ms;
+}
+
 void WorkerThread(std::shared_ptr<PageState> state, bool want_hash, std::wstring path) {
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
@@ -210,6 +234,7 @@ void WorkerThread(std::shared_ptr<PageState> state, bool want_hash, std::wstring
   auto result = std::make_unique<PendingResult>();
   result->kind = want_hash ? PendingResult::Kind::Hash : PendingResult::Kind::Info;
   const ULONGLONG elapsed = ::GetTickCount64() - started;
+  double reported_ms = static_cast<double>(elapsed);
 
   if (output.status == apksx::WorkerStatus::Ok) {
     apksx::json::ValuePtr doc;
@@ -218,6 +243,7 @@ void WorkerThread(std::shared_ptr<PageState> state, bool want_hash, std::wstring
       output.status = apksx::WorkerStatus::BadOutput;
       output.message = apksx::Tr(apksx::Str::BadJson);
     } else if (want_hash) {
+      reported_ms = WorkerReportedMs(*doc, reported_ms);
       const apksx::json::Value* file = doc->Find("file");
       const apksx::json::Value* sha = file == nullptr ? nullptr : file->Find("sha256");
       std::wstring wide;
@@ -229,6 +255,7 @@ void WorkerThread(std::shared_ptr<PageState> state, bool want_hash, std::wstring
         output.message = apksx::Tr(apksx::Str::HashMissing);
       }
     } else if (apksx::BuildPageModel(*doc, state->file_name, &result->model, &err)) {
+      reported_ms = WorkerReportedMs(*doc, reported_ms);
       result->ok = true;
     } else {
       output.status = apksx::WorkerStatus::BadOutput;
@@ -240,9 +267,9 @@ void WorkerThread(std::shared_ptr<PageState> state, bool want_hash, std::wstring
   if (result->ok) {
     wchar_t buf[96];
     if (want_hash) {
-      _snwprintf_s(buf, _TRUNCATE, apksx::Tr(apksx::Str::HashDone), elapsed);
+      _snwprintf_s(buf, _TRUNCATE, apksx::Tr(apksx::Str::HashDone), reported_ms);
     } else {
-      _snwprintf_s(buf, _TRUNCATE, apksx::Tr(apksx::Str::ParsedDone), elapsed);
+      _snwprintf_s(buf, _TRUNCATE, apksx::Tr(apksx::Str::ParsedDone), reported_ms);
     }
     result->footer = buf;
     if (!want_hash) {
@@ -291,7 +318,7 @@ void StartWorker(HWND hwnd, const std::shared_ptr<PageState>& state, bool want_h
 void ApplyFonts(PageState* state) {
   HWND controls[] = {state->list,       state->icon_view,  state->package_view,
                      state->version_view, state->status_view, state->hash_button,
-                     state->copy_button,  state->retry_button};
+                     state->copy_button,  state->retry_button, state->link_view};
   for (HWND control : controls) {
     if (control != nullptr) {
       ::SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(state->theme.font), TRUE);
@@ -322,6 +349,11 @@ void RefreshMetrics(PageState* state) {
   column.cchTextMax = static_cast<int>(_countof(key_header));
   if (ListView_GetColumn(state->list, 0, &column) == FALSE) key_header[0] = L'\0';
 
+  // 页头右上角的项目主页链接（SysLink 创建失败时为 nullptr → 不占位）
+  const int link_text_width =
+      state->link_view != nullptr
+          ? apksx::MeasureTextWidth(state->theme.font, apksx::Tr(apksx::Str::LinkProject))
+          : 0;
   state->metrics = apksx::MakeLayoutMetrics(
       state->theme.dpi, apksx::FontLineHeight(state->theme.font),
       state->hash_button != nullptr ? label_width(state->hash_button) : 0,
@@ -330,7 +362,8 @@ void RefreshMetrics(PageState* state) {
       key_header[0] != L'\0'
           ? apksx::MeasureTextWidth(
                 reinterpret_cast<HFONT>(::SendMessageW(state->list, WM_GETFONT, 0, 0)), key_header)
-          : 0);
+          : 0,
+      link_text_width);
 }
 
 void SetWindowTextSafe(HWND control, const std::wstring& text) {
@@ -366,6 +399,11 @@ void Relayout(HWND hwnd) {
   place(state->retry_button, layout.retry_button);
   place(state->status_view, layout.status);
   place(state->list, layout.list);
+  place(state->link_view, layout.link);
+  if (state->link_view != nullptr) {
+    ::ShowWindow(state->link_view,
+                 layout.link.right > layout.link.left ? SW_SHOW : SW_HIDE);
+  }
 
   apksx::ApplyListColumns(state->list, width_of(layout.list), state->theme.dpi,
                           state->metrics.key_column_width);
@@ -477,6 +515,17 @@ void CreateControls(HWND hwnd, PageState* state) {
   state->package_view = CreateStatic(hwnd, kIdPackage, SS_LEFT | SS_ENDELLIPSIS);
   state->version_view = CreateStatic(hwnd, kIdVersion, SS_LEFT | SS_ENDELLIPSIS);
   state->separator = CreateStatic(hwnd, kIdSeparator, SS_ETCHEDHORZ);
+
+  // 页头右上角的项目主页链接：原生 SysLink（系统链接色，DPI/主题自动跟随）。
+  // 需要先注册 link 窗口类；comctl32 v5 宿主注册失败时 link_view 为 null → 不占位。
+  INITCOMMONCONTROLSEX icc{};
+  icc.dwSize = sizeof(icc);
+  icc.dwICC = ICC_LINK_CLASS;
+  ::InitCommonControlsEx(&icc);
+  const std::wstring link_markup = ProjectLinkMarkup();
+  state->link_view = ::CreateWindowExW(
+      0, L"SysLink", link_markup.c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 0, 0, 0, hwnd,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdLink)), ::GetModuleHandleW(nullptr), nullptr);
 
   state->list = ::CreateWindowExW(
       WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
@@ -705,7 +754,15 @@ INT_PTR CALLBACK DlgProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) 
     case WM_NOTIFY: {
       if (state == nullptr) break;
       auto* header = reinterpret_cast<NMHDR*>(lparam);
-      if (header == nullptr || header->hwndFrom != state->list) break;
+      if (header == nullptr) break;
+      if (state->link_view != nullptr && header->hwndFrom == state->link_view) {
+        // SysLink 点击/回车：打开固定 URL（不解析控件里的 href，避免文本被替换）
+        if (header->code == NM_CLICK || header->code == NM_RETURN) {
+          ::ShellExecuteW(hwnd, L"open", kProjectUrl, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        break;
+      }
+      if (header->hwndFrom != state->list) break;
       if (header->code == NM_RCLICK) {
         POINT pt{};
         ::GetCursorPos(&pt);

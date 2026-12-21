@@ -106,6 +106,35 @@ jobs:
           # 不显式归零的话，断言全过也会被判红。判据只有上面的断言。
           exit 0
 
+      # 代码签名（payload）：tag 发版必须签（缺 secrets 直接红）；手动触发且没有 secrets 时保持未签名。
+      # 证书由 GitHub Actions secrets 提供：SIGN_PFX_BASE64（.pfx 的 base64）+ SIGN_PFX_PASSWORD。
+      # 说明与采购待办见 docs/release.md 与 docs/adr/0013-code-signing.md。
+      - name: Code signing (payload)
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          $require = $env:GIT_REF -like 'refs/tags/v*'
+          if ($env:SIGN_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+            "APKSX_SIGN_PFX=$pfx" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+            "APKSX_SIGN_PFX_PASSWORD=$env:SIGN_PFX_PASSWORD" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+            & powershell -NoProfile -ExecutionPolicy Bypass -File tools\sign.ps1 -Target payload -Arch ${{ matrix.arch }} -Require
+            if ($LASTEXITCODE -ne 0) { throw "payload signing failed" }
+          } elseif ($require) {
+            throw "tag releases must be code signed: add SIGN_PFX_BASE64 + SIGN_PFX_PASSWORD repository secrets (docs/release.md)"
+          } else {
+            "no signing secrets: artifact stays unsigned (tag releases require signing)"
+          }
+
+      - name: Remove certificate from runner
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'codesign.pfx') -ErrorAction SilentlyContinue
+
       - uses: actions/upload-artifact@v7
         with:
           name: bin-${{ matrix.arch }}
@@ -131,6 +160,26 @@ jobs:
         with:
           name: bin-arm64
           path: out/arm64
+
+      # 安装器签名用的证书（payload 已在 build job 签过；这里给 pack.cmd 里的 sign.ps1 用）
+      - name: Prepare code signing (installer)
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+          GIT_REF: ${{ github.ref }}
+        run: |
+          $require = $env:GIT_REF -like 'refs/tags/v*'
+          if ($env:SIGN_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+            "APKSX_SIGN_PFX=$pfx" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+            "APKSX_SIGN_PFX_PASSWORD=$env:SIGN_PFX_PASSWORD" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          } elseif ($require) {
+            throw "tag releases must be code signed: add SIGN_PFX_BASE64 + SIGN_PFX_PASSWORD repository secrets (docs/release.md)"
+          } else {
+            "no signing secrets: installers stay unsigned (tag releases require signing)"
+          }
 
       - name: Ensure Inno Setup
         shell: pwsh
@@ -174,6 +223,11 @@ jobs:
           name: installers
           path: release/*
           if-no-files-found: error
+
+      - name: Remove certificate from runner
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'codesign.pfx') -ErrorAction SilentlyContinue
 
   release:
     name: release

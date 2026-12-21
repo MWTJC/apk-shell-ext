@@ -282,6 +282,22 @@ void RunLayoutSelfTest() {
             !Overlaps(scaled.hash_button, scaled.retry_button),
         "字放大后底栏三个按钮与状态文字互不重叠");
   Check(!Inside(scaled.status, 468, 600) == false, "字放大后状态文字仍在客户区内");
+
+  // 页头右上角的项目主页链接：只在页够宽时占位，右对齐、不与标题/图标重叠；页太窄时隐藏
+  const apksx::LayoutMetrics with_link =
+      apksx::MakeLayoutMetrics(96, 24, 150, 200, 70, 90, 44);  // "GitHub" 文字宽约 44px
+  Check(with_link.link_width == 44 + 4, "链接宽度 = 文字宽 + 余量");
+  const apksx::PageLayout linked = apksx::ComputePageLayout(96, 468, 600, true, false, with_link);
+  Check(linked.link.right == 468 - 12 && linked.link.top == 12,
+        "链接右对齐到页头内边距、与标题同高起排");
+  Check(linked.link.right > linked.link.left && Inside(linked.link, 468, 600) &&
+            !Overlaps(linked.link, linked.label) && !Overlaps(linked.link, linked.icon),
+        "链接在客户区内且不与标题/图标重叠");
+  Check(linked.label.right <= linked.link.left, "标题让出链接宽度（不压链接）");
+  const apksx::PageLayout too_narrow =
+      apksx::ComputePageLayout(96, 170, 600, true, false, with_link);
+  Check(too_narrow.link.right == too_narrow.link.left,
+        "页太窄时链接隐藏（零宽），标题吃满整行");
   Check(base.label.bottom - base.label.top == 20 && base.button_height == 24,
         "不提供度量时仍走旧的 DIP 常数（黄金值不变）");
 }

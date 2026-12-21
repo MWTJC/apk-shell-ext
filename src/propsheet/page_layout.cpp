@@ -19,7 +19,8 @@ RECT MakeRect(int left, int top, int width, int height) {
 }  // namespace
 
 LayoutMetrics MakeLayoutMetrics(int dpi, int font_line_height, int hash_text_width,
-                                int copy_text_width, int retry_text_width, int key_text_width) {
+                                int copy_text_width, int retry_text_width, int key_text_width,
+                                int link_text_width) {
   LayoutMetrics out;
   if (dpi <= 0) dpi = 96;
   const int button_pad = Scale(24, dpi);   // 按钮左右内边距合计
@@ -29,6 +30,7 @@ LayoutMetrics MakeLayoutMetrics(int dpi, int font_line_height, int hash_text_wid
   out.copy_width = copy_text_width > 0 ? copy_text_width + button_pad : 0;
   out.retry_width = retry_text_width > 0 ? retry_text_width + button_pad : 0;
   out.key_column_width = key_text_width > 0 ? key_text_width + column_pad : 0;
+  out.link_width = link_text_width > 0 ? link_text_width + Scale(4, dpi) : 0;
   return out;
 }
 
@@ -49,11 +51,18 @@ PageLayout ComputePageLayout(int dpi, int width, int height, bool show_hash, boo
   const int label_height = measured ? std::max(Scale(20, dpi), text_h + Scale(6, dpi))
                                     : Scale(20, dpi);
 
-  // 头部：图标 + 三行文字（应用名 / 包名 / 版本）
+  // 头部：图标 + 三行文字（应用名 / 包名 / 版本）；右上角留给项目主页链接
   const int header_top = pad;
   out.icon = MakeRect(pad, header_top, icon_size, icon_size);
   const int text_left = pad + icon_size + Scale(10, dpi);
-  const int text_width = std::max(0, width - text_left - pad);
+  int text_width = std::max(0, width - text_left - pad);
+  // 链接只在「文字区还剩至少 80 DIP」时摆；否则整块让给标题（link 保持零矩形 → 控件隐藏）
+  const int link_gap = Scale(8, dpi);
+  if (metrics.link_width > 0 && text_width >= metrics.link_width + link_gap + Scale(80, dpi)) {
+    out.link = MakeRect(width - pad - metrics.link_width, header_top, metrics.link_width,
+                        label_height);
+    text_width = std::max(0, text_width - metrics.link_width - link_gap);
+  }
   out.label = MakeRect(text_left, header_top, text_width, label_height);
   out.package = MakeRect(text_left, header_top + label_height, text_width, line_height);
   out.version =

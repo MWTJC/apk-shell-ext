@@ -79,8 +79,8 @@ constexpr Entry kEntries[] = {
     {Str::DiagGroup, L"诊断", L"Diagnostics"},
 
     {Str::Parsing, L"正在解析…", L"Parsing…"},
-    {Str::ParsedDone, L"解析完成 · %llu ms", L"Parsed · %llu ms"},
-    {Str::HashDone, L"哈希已计算（%llu ms）", L"SHA-256 computed (%llu ms)"},
+    {Str::ParsedDone, L"解析完成 · %.1f ms", L"Parsed · %.1f ms"},
+    {Str::HashDone, L"哈希已计算（%.1f ms）", L"SHA-256 computed (%.1f ms)"},
     {Str::Hashing, L"正在计算 SHA-256…", L"Computing SHA-256…"},
     {Str::ParseFailed, L"解析失败", L"Parse failed"},
     {Str::MissingWorker, L"解析器缺失：apkinfo.exe 不在扩展目录里",
@@ -98,6 +98,7 @@ constexpr Entry kEntries[] = {
     {Str::ButtonHash, L"计算 SHA-256", L"Compute SHA-256"},
     {Str::ButtonCopyJson, L"复制全部为 JSON", L"Copy all as JSON"},
     {Str::ButtonRetry, L"重试", L"Retry"},
+    {Str::LinkProject, L"GitHub", L"GitHub"},
     {Str::RetryHint, L"可以点「重试」再解析一次。", L"Click “Retry” to parse again."},
 
     {Str::PipeCreateFailed, L"创建管道失败", L"Failed to create the pipe"},

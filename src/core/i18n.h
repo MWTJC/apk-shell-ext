@@ -83,8 +83,8 @@ enum class Str {
 
   // 属性页状态栏与按钮
   Parsing,
-  ParsedDone,     // "解析完成 · %llu ms"
-  HashDone,       // "哈希已计算（%llu ms）"
+  ParsedDone,     // "解析完成 · %.1f ms"（值来自 worker JSON 的 diagnostics.elapsedMs）
+  HashDone,       // "哈希已计算（%.1f ms）"
   Hashing,        // "正在计算 SHA-256…"
   ParseFailed,
   MissingWorker,
@@ -101,6 +101,7 @@ enum class Str {
   ButtonHash,
   ButtonCopyJson,
   ButtonRetry,
+  LinkProject,    // 页头右上角的项目主页链接文字
   RetryHint,
 
   // worker 启动/通信失败

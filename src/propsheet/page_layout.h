@@ -18,11 +18,13 @@ struct LayoutMetrics {
   int copy_width = 0;
   int retry_width = 0;
   int key_column_width = 0;   // 列表第一列所需最小宽度：「属性」表头文字宽 + 内边距
+  int link_width = 0;         // 页头右上角项目主页链接所需宽度：文字宽 + 余量（0 = 不摆）
 };
 
 // 把"量出来的字"折算成布局要用的下限（加内边距、夹到 DIP 地板）。纯函数，可单测。
 LayoutMetrics MakeLayoutMetrics(int dpi, int font_line_height, int hash_text_width,
-                                int copy_text_width, int retry_text_width, int key_text_width);
+                                int copy_text_width, int retry_text_width, int key_text_width,
+                                int link_text_width = 0);
 
 // 所有 RECT 都是页面客户区坐标、单位是物理像素（已按 dpi 缩放）
 struct PageLayout {
@@ -36,6 +38,7 @@ struct PageLayout {
   RECT copy_button{};
   RECT retry_button{};
   RECT status{};
+  RECT link{};  // 页头右上角项目主页链接；宽为 0 表示不显示（未度量 / 页太窄）
   int button_height = 0;
   int footer_top = 0;
 };
