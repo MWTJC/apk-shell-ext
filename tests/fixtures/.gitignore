@@ -5,3 +5,5 @@ src/*/res/**/*.png
 src/*/res/**/*.webp
 # real-world samples (see the "real" array in MANIFEST.json for provenance)
 real/
+# large local sample set used for manual investigation (qq/wechat/wecom)
+real_sample/

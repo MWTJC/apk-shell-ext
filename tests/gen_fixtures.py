@@ -447,6 +447,75 @@ def build_f_adaptive() -> dict:
             "iconResourceName": "mipmap/ic_launcher", "iconAttr": "@mipmap/ic_launcher"}
 
 
+def build_f_adaptive_only() -> dict:
+    """Adaptive icon with no same-name raster fallback (XML only + foreground PNG).
+
+    Exercises the "XML → layer resource refs → raster" path: the arsc candidate
+    list for mipmap/ic_launcher holds just the anydpi-v26 XML, so the icon has to
+    come from resolving <foreground android:drawable> back through the table.
+    """
+    root = SRC / "f_adaptive_only"
+    res = root / "res"
+    write_text(root / "AndroidManifest.xml",
+               manifest_xml("com.example.adaptiveonly", 4002, "4.1.1",
+                            "Adaptive Only Demo", "@mipmap/ic_launcher"))
+    write_text(res / "values" / "strings.xml", strings_xml("Adaptive Only Demo"))
+    write_text(res / "values" / "colors.xml", f"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#{ADAPTIVE_BG_HEX}</color>
+</resources>
+""")
+    write_text(res / "mipmap-anydpi-v26" / "ic_launcher.xml",
+               f"""<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="{ANDROID_NS}">
+    <background android:drawable="@color/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>
+""")
+    write_bytes(res / "drawable-xxxhdpi" / "ic_launcher_fg.png",
+                solid_png(432, 432, ADAPTIVE_FG))
+    return {"name": "f_adaptive_only", "src": root, "package": "com.example.adaptiveonly",
+            "versionCode": 4002, "versionName": "4.1.1",
+            "labelDefault": "Adaptive Only Demo", "labelZhCN": None,
+            "iconResourceName": "mipmap/ic_launcher", "iconAttr": "@mipmap/ic_launcher"}
+
+
+def build_f_obfuscated() -> dict:
+    """f_png.apk with resource paths obfuscated to r/e/... (AndResGuard style).
+
+    res/mipmap-xhdpi-v4/ic_launcher.png -> r/e/mipmap-xhdpi-v4/ic_launcher.png,
+    and every "res/" string inside resources.arsc is replaced in place with the
+    same-length "r/e/" so string-pool offsets stay valid.  Manifest keeps a
+    resource reference, so only the arsc path strings move.
+    """
+    return {"name": "f_obfuscated", "src": SRC / "f_png", "derivedFrom": "f_png",
+            "package": "com.example.pngicon", "versionCode": 10203, "versionName": "1.2.3",
+            "labelDefault": "PNG Icon Demo", "labelZhCN": "中文标签示例",
+            "iconResourceName": "mipmap/ic_launcher", "iconAttr": "@mipmap/ic_launcher"}
+
+
+def obfuscate_resource_paths(src: Path, dst: Path, prefix: str = "r/e/") -> None:
+    import zipfile
+    with zipfile.ZipFile(src) as zin:
+        infos = zin.infolist()
+        arsc = zin.read("resources.arsc")
+        replaced = arsc.count(b"res/")
+        if replaced == 0:
+            raise SystemExit(f"{src}: no res/ strings in resources.arsc")
+        patched = arsc.replace(b"res/", prefix.encode("ascii"))
+        if len(patched) != len(arsc):
+            raise SystemExit("obfuscation must be length-preserving for arsc offsets")
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zout:
+            for info in infos:
+                name = info.filename
+                new_name = prefix + name[4:] if name.startswith("res/") else name
+                data = patched if name == "resources.arsc" else zin.read(name)
+                zi = zipfile.ZipInfo(new_name, date_time=(1980, 1, 1, 0, 0, 0))
+                zi.compress_type = zipfile.ZIP_STORED
+                zi.external_attr = 0o644 << 16
+                zout.writestr(zi, data)
+
+
 PNG_HEX = {k: "%02X%02X%02X" % v for k, v in PNG_COLORS.items()}
 WEBP_COLOR_HEX = "%02X%02X%02X" % WEBP_COLOR
 ADAPTIVE_BG_HEX = "%02X%02X%02X" % ADAPTIVE_BG
@@ -609,6 +678,16 @@ def build_bad() -> list[dict]:
 # MANIFEST construction
 # --------------------------------------------------------------------------
 
+def split_apk_resource_path(name: str) -> tuple[str | None, list[str] | None]:
+    """Split res/<qualifier>/<rest> or obfuscated r/<x>/<qualifier>/<rest>."""
+    parts = name.split("/")
+    if len(parts) >= 3 and parts[0] == "res":
+        return parts[1], parts[2:]
+    if len(parts) >= 4 and parts[0] == "r":
+        return parts[2], parts[3:]
+    return None, None
+
+
 def find_icon_entries(apk: Path, resource: str) -> list[dict]:
     """Locate <resource> in the APK and classify each variant by qualifier."""
     import zipfile
@@ -619,10 +698,9 @@ def find_icon_entries(apk: Path, resource: str) -> list[dict]:
             stem, _, ext = name.rpartition(".")
             if not stem.endswith("/" + base):
                 continue
-            if not name.startswith("res/"):
+            qualifier, _ = split_apk_resource_path(name)
+            if qualifier is None:
                 continue
-            parts = name.split("/")
-            qualifier = parts[1] if len(parts) > 2 else ""
             density = None
             for known in DENSITY_BY_NAME:
                 if f"mipmap-{known}" in qualifier and "anydpi" not in qualifier:
@@ -635,9 +713,11 @@ def find_icon_entries(apk: Path, resource: str) -> list[dict]:
 
 def source_path_for(fixture: str, path_in_apk: str) -> Path:
     """Map an APK entry back to the res/ source file (drops the -v4 suffix)."""
-    parts = path_in_apk.split("/")
-    qualifier = re.sub(r"-v\d+$", "", parts[1])
-    return SRC / fixture / "res" / qualifier / "/".join(parts[2:])
+    qualifier, rest = split_apk_resource_path(path_in_apk)
+    qualifier = re.sub(r"-v\d+$", "", qualifier or "")
+    # f_obfuscated is f_png.apk with paths rewritten to r/e/...
+    owner = "f_png" if fixture == "f_obfuscated" else fixture
+    return SRC / owner / "res" / qualifier / "/".join(rest or [])
 
 
 def describe_fixture(spec: dict, apk: Path, aapt2: Path, ffmpeg: str) -> dict:
@@ -713,12 +793,16 @@ def describe_fixture(spec: dict, apk: Path, aapt2: Path, ffmpeg: str) -> dict:
                         (d["pathInApk"] for d in entry["densities"]
                          if "ic_launcher_fg" in d["pathInApk"]), None),
                     "foregroundColor": f"#{'%02X%02X%02X' % ADAPTIVE_FG}"}
-        fg = find_icon_entries(apk, "mipmap/ic_launcher_fg")
+        fg = (find_icon_entries(apk, "mipmap/ic_launcher_fg")
+              or find_icon_entries(apk, "drawable/ic_launcher_fg"))
         if fg:
             with zipfile.ZipFile(apk) as z:
                 w, h, _ = read_png_rgba(z.read(fg[0]["pathInApk"]))
             adaptive["foreground"] = fg[0]["pathInApk"]
             adaptive["foregroundSizePx"] = [w, h]
+            # XML-only adaptive icon: the expected 256px source is the foreground raster.
+            if not rasters:
+                entry["expectedIconPathAt256"] = fg[0]["pathInApk"]
         entry["adaptive"] = adaptive
     return entry
 
@@ -1012,11 +1096,18 @@ def main() -> int:
         build_f_webp(ffmpeg),
         build_f_noicon(),
         build_f_adaptive(),
+        build_f_adaptive_only(),
+        build_f_obfuscated(),
     ]
     apks: dict[str, Path] = {}
     for spec in specs:
         print(f"  - {spec['name']}")
-        apks[spec["name"]] = compile_and_link(spec, aapt2, android_jar)
+        if spec.get("derivedFrom"):
+            out = GEN / f"{spec['name']}.apk"
+            obfuscate_resource_paths(apks[spec["derivedFrom"]], out)
+            apks[spec["name"]] = out
+        else:
+            apks[spec["name"]] = compile_and_link(spec, aapt2, android_jar)
 
     print("[3/5] building adversarial samples")
     BAD.mkdir(parents=True, exist_ok=True)
@@ -1026,6 +1117,14 @@ def main() -> int:
     fixtures = [describe_fixture(spec, apks[spec["name"]], aapt2, ffmpeg)
                 for spec in specs]
     real = collect_real(aapt2)
+    if not real and MANIFEST_PATH.exists():
+        # tests/fixtures/real/ is local-only (gitignored); when the samples are
+        # not on this machine, keep the provenance list already published.
+        try:
+            with open(MANIFEST_PATH, encoding="utf-8") as fh:
+                real = json.load(fh).get("real", [])
+        except Exception:
+            real = []
     manifest = {
         "generatedBy": "tests/gen_fixtures.py",
         "note": ("APKs under generated/ are produced by aapt2 from "

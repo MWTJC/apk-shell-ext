@@ -16,7 +16,9 @@
     "f_png": "res/mipmap-xxxhdpi-v4/ic_launcher.png",
     "f_webp": "res/mipmap-xxhdpi-v4/ic_launcher.webp",
     "f_noicon": null,
-    "f_adaptive": "res/mipmap-xxxhdpi-v4/ic_launcher.png"
+    "f_adaptive": "res/mipmap-xxxhdpi-v4/ic_launcher.png",
+    "f_adaptive_only": "res/drawable-xxxhdpi-v4/ic_launcher_fg.png",
+    "f_obfuscated": "r/e/mipmap-xxxhdpi-v4/ic_launcher.png"
   },
   "fixtures": [
     {
@@ -179,6 +181,102 @@
           432
         ]
       }
+    },
+    {
+      "name": "f_adaptive_only",
+      "apk": "tests/fixtures/generated/f_adaptive_only.apk",
+      "package": "com.example.adaptiveonly",
+      "versionCode": 4002,
+      "versionName": "4.1.1",
+      "minSdk": 26,
+      "targetSdk": 34,
+      "labelDefault": "Adaptive Only Demo",
+      "labelZhCN": null,
+      "iconResourceName": "mipmap/ic_launcher",
+      "iconResourceId": "0x7f030000",
+      "densities": [],
+      "expectedIconPathAt256": "res/drawable-xxxhdpi-v4/ic_launcher_fg.png",
+      "adaptive": {
+        "xml": "res/mipmap-anydpi-v26/ic_launcher.xml",
+        "background": "#FF0066",
+        "foreground": "res/drawable-xxxhdpi-v4/ic_launcher_fg.png",
+        "foregroundColor": "#FF9900",
+        "foregroundSizePx": [
+          432,
+          432
+        ]
+      }
+    },
+    {
+      "name": "f_obfuscated",
+      "apk": "tests/fixtures/generated/f_obfuscated.apk",
+      "package": "com.example.pngicon",
+      "versionCode": 10203,
+      "versionName": "1.2.3",
+      "minSdk": 26,
+      "targetSdk": 34,
+      "labelDefault": "PNG Icon Demo",
+      "labelZhCN": "中文标签示例",
+      "iconResourceName": "mipmap/ic_launcher",
+      "iconResourceId": "0x7f010000",
+      "densities": [
+        {
+          "density": "mdpi",
+          "densityDpi": 160,
+          "pathInApk": "r/e/mipmap-mdpi-v4/ic_launcher.png",
+          "sizePx": [
+            48,
+            48
+          ],
+          "centerColor": "FF0000FF",
+          "bytes": 122
+        },
+        {
+          "density": "hdpi",
+          "densityDpi": 240,
+          "pathInApk": "r/e/mipmap-hdpi-v4/ic_launcher.png",
+          "sizePx": [
+            72,
+            72
+          ],
+          "centerColor": "00FF00FF",
+          "bytes": 167
+        },
+        {
+          "density": "xhdpi",
+          "densityDpi": 320,
+          "pathInApk": "r/e/mipmap-xhdpi-v4/ic_launcher.png",
+          "sizePx": [
+            96,
+            96
+          ],
+          "centerColor": "0000FFFF",
+          "bytes": 212
+        },
+        {
+          "density": "xxhdpi",
+          "densityDpi": 480,
+          "pathInApk": "r/e/mipmap-xxhdpi-v4/ic_launcher.png",
+          "sizePx": [
+            144,
+            144
+          ],
+          "centerColor": "FFFF00FF",
+          "bytes": 329
+        },
+        {
+          "density": "xxxhdpi",
+          "densityDpi": 640,
+          "pathInApk": "r/e/mipmap-xxxhdpi-v4/ic_launcher.png",
+          "sizePx": [
+            192,
+            192
+          ],
+          "centerColor": "FF00FFFF",
+          "bytes": 447
+        }
+      ],
+      "expectedIconPathAt256": "r/e/mipmap-xxxhdpi-v4/ic_launcher.png"
     }
   ],
   "bad": [
