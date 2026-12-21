@@ -179,6 +179,7 @@ reg query "HKCR\.apk\DefaultIcon" /ve
 | R-0026 | 2026-12-21 | M5 之后（首次启动延迟 / UI） | 首次延迟归因 SAC 云信誉查询（新哈希 exe 3.0 s vs 已知签名副本 78 ms；自签+本地信任根仍 2.2–3.1 s；本机 SAC=评估模式）；页脚改用 `diagnostics.elapsedMs`；属性页页头加 GitHub SysLink + 安装器支持链接；**代码签名已决不做**（不产品化、发版保持未签名；延迟仅记录，见 limitations/first-launch-delay.md） | §34 | Explorer 实机截图、Arm64 |
 | R-0027 | 2026-12-21 | M5 之后（应用名修复） | wecom.apk 应用名 `Ng Com` → `WeCom`：三字母语言（`fil`）高位打包码被当成默认配置；`UnpackLocaleChars` 按 AOSP 解包并合并到 `arsc.h`；`f_png` 加 `values-fil` 夹具（ci 同步）；verify_apkinfo generated 6/6 · ci 5/5 · real_sample 3/3，gen_fixtures 202 checks，selftest 0 | §35 | 三字母地区码（无样本）、Arm64 |
 | R-0028 | 2026-12-21 | M5 之后（应用名本地化） | 应用名按系统 UI 语言挑 arsc 翻译（精确 lang-COUNTRY > 同语言无地区 > 同语言其它地区 > 默认；`in/iw/ji` 归一；`APKSX_LOCALE` 可覆盖）：wecom 中文系统 → 企业微信、en → WeCom、fil → Ng Com；wechat 微信/WeChat；verify_apkinfo 按目标语言对 aapt2 的 application-label-* 校验（generated 6/6 跨 6 种 locale、real_sample 3/3）；selftest 95 ok | §36 | script 子标签不参与匹配、三字母地区码、Arm64 |
+| R-0029 | 2026-12-21 | M5 之后（v1.0.5 发版） | tag v1.0.5 → run 50784652370 四段全绿（build x64/arm64、package、release）；Release 三资产（arm64 2,386,274 B / x64 2,422,593 B / SHA256SUMS.txt 202 B），下载后 `sha256sum -c` 两个 OK；本地 x64 构建+打包+selftest 95 ok+verify 6/6·3/3+thumbtest 6/1·5/1 | §37 | Arm64 真机、Explorer 实机截图（页头链接/本地化名） |
 
 ## 10. R-0002 详细记录（M1，2026-11-03）
 
@@ -2088,3 +2089,20 @@ CodeIntegrity/Operational 无 3033/3076 命中（不是 WDAC/驱动拦截）`[�
     ci 5/5、real_sample 3/3（zh-CN/en-US/fil-PH）。
   - `propsheet_model_test --selftest` 95 ok（新增 8 条语言选择断言）；`thumbtest --dir tests/fixtures/ci` count=5 failed=1。
 - 未验证：script 子标签不参与匹配（`zh-Hant` 与 `zh-Hans` 只能靠地区区分）；三字母地区码无样本；Arm64。
+
+## 37. R-0029 记录（1.0.5 发版：tag 驱动 CI 出包 + Release，2026-12-21）
+
+- 版本：`src/version.h` 1.0.4 → 1.0.5（`sync-version.ps1 -Check` ok，`.iss` AppVersion/DisplayVersion 同步）；
+  提交 `d3daf20`（含 docs 与 limitations 目录），推送 `main`，打 `v1.0.5` annotated tag 并推送。
+- CI：run `50784652370`（push tag 触发）四段全绿——build(x64) 58s、build(arm64) 2m14s、package 23s、release 14s。
+- Release：`https://github.com/MWTJC/apk-shell-ext/releases/tag/v1.0.5`，恰好三个资产：
+  `apk-shell-ext-setup-1.0.5-arm64.exe`（2,386,274 B）、`apk-shell-ext-setup-1.0.5-x64.exe`（2,422,593 B）、
+  `SHA256SUMS.txt`（202 B）；`gh release download v1.0.5` 后 `sha256sum -c SHA256SUMS.txt` 两个都 `OK`
+  （arm64 `1265ce64…6e7eb9`、x64 `0bfb7b1c…31ce3`）。
+- 本地预检（x64）：configure+build Release 通过（`out/x64` 二进制 VERSIONINFO 1.0.5.0）、`pack.cmd x64` 产出
+  `out/dist/apk-shell-ext-setup-1.0.5-x64.exe`（2,190,419 B，安装器 FileVersion 1.0.5）；
+  `propsheet_model_test --selftest` 95 ok；`verify_apkinfo.py` generated 6/6、real_sample 3/3；
+  `thumbtest` generated 6/1（预期）、ci 5/1。
+- 本机 arm64 预检跳过：这台机器的 VS 未装 ARM64 编译组件、且本机 `tools\build.cmd` 找不到 vswhere/cmake
+  （改用 scratch 的 VsDevCmd+CMake 直调脚本构建 x64）；arm64 二进制由 CI `windows-11-arm` 产出，未在本机运行。
+- 未验证：Arm64 真机壳体验；Explorer 实机截图里新页头（GitHub 链接）与本地化应用名（本机 1.0.5 尚未重装）。
