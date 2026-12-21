@@ -55,9 +55,13 @@ def run(aapt2: str, apk: Path) -> dict:
     m = re.search(r"targetSdkVersion:'(\d+)'", text)
     if m:
         data["targetSdk"] = int(m.group(1))
-    m = re.search(r"application-label:'((?:[^'\\]|\\.)*)'", text)
-    if m:
-        data["label"] = m.group(1)
+    labels: dict[str | None, str] = {}
+    for tag, value in re.findall(r"application-label(?:-([^:]+))?:'((?:[^'\\]|\\.)*)'", text):
+        labels[tag if tag else None] = value
+    if None in labels:
+        data["labelDefault"] = labels[None]
+    data["labels"] = labels
+    data["label"] = labels.get(None)
     m = re.search(r"native-code: (.+)", text)
     if m:
         data["abis"] = set(re.findall(r"'([^']+)'", m.group(1)))
@@ -99,6 +103,65 @@ def ours(apkinfo: str, apk: Path) -> dict:
     }
 
 
+def _norm_lang(tag: str) -> str:
+    tag = tag.lower()
+    return {"in": "id", "iw": "he", "ji": "yi"}.get(tag, tag)
+
+
+def target_locale() -> tuple[str, str]:
+    """apkinfo 挑应用名用的语言：APKSX_LOCALE 覆盖，否则用 Windows 当前 UI 语言。"""
+    tag = os.environ.get("APKSX_LOCALE", "").strip()
+    if not tag and os.name == "nt":
+        try:
+            import ctypes
+
+            langid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            buf = ctypes.create_unicode_buffer(85)
+            ctypes.windll.kernel32.LCIDToLocaleName(langid, buf, 85, 0)
+            tag = buf.value
+        except Exception:
+            tag = ""
+    parts = [p for p in re.split(r"[-_]", tag) if p]
+    if not parts:
+        return "", ""
+    lang = _norm_lang(parts[0])
+    country = ""
+    if len(parts) >= 2 and (re.fullmatch(r"[A-Za-z]{2}", parts[-1]) or re.fullmatch(r"\d{3}", parts[-1])):
+        country = parts[-1].upper()
+    return lang, country
+
+
+def expected_label(data: dict, lang: str, country: str) -> str | None:
+    """与 src/core/arsc.h 的 LocaleMatchScore 同规则：精确 lang-COUNTRY > 同语言无地区 >
+    同语言其它地区 > 默认配置。"""
+    labels = data.get("labels") or {}
+    best, best_score, best_country = None, -1, ""
+    for tag, value in labels.items():
+        if not value:
+            continue
+        cfg_country = ""
+        if tag is None:
+            score = 1
+        elif not lang:
+            score = 0
+        else:
+            cfg_lang, _, cfg_country = tag.partition("-")
+            if _norm_lang(cfg_lang) != lang:
+                score = 0
+            elif not cfg_country:
+                score = 12
+            elif country and cfg_country.upper() == country:
+                score = 15
+            else:
+                score = 11
+        cfg_country = cfg_country.upper()
+        if (score > best_score
+                or (score == best_score and best is not None
+                    and (cfg_country, value) < (best_country, best))):
+            best, best_score, best_country = value, score, cfg_country
+    return best
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("apks", nargs="+")
@@ -113,11 +176,14 @@ def main() -> int:
         print(f"apkinfo not found: {args.apkinfo}", file=sys.stderr)
         return 2
 
+    lang, country = target_locale()
     failures = 0
     for raw in args.apks:
         apk = Path(raw)
         try:
             ref = run(args.aapt2, apk)
+            if ref.get("labels"):
+                ref["label"] = expected_label(ref, lang, country)
             got = ours(args.apkinfo, apk)
         except Exception as exc:  # noqa: BLE001 - harness reports everything
             print(f"{apk.name}: ERROR {exc}", file=sys.stderr)

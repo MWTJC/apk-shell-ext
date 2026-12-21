@@ -2,6 +2,7 @@
 // M1 采用 TD-001 的整读策略（≤ 8 MB），M2 改成按 chunk 分段读。
 #pragma once
 
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -51,6 +52,20 @@ inline std::string UnpackLocaleChars(const uint8_t* p, char base) {
   return out;
 }
 
+// 语言代码别名：Android 资源表沿用旧代码（in / iw / ji），系统 BCP-47 用新代码（id / he / yi）。
+inline std::string NormalizeLocaleLanguage(std::string lang) {
+  for (char& c : lang) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  if (lang == "in") return "id";
+  if (lang == "iw") return "he";
+  if (lang == "ji") return "yi";
+  return lang;
+}
+
+inline std::string NormalizeLocaleCountry(std::string country) {
+  for (char& c : country) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return country;
+}
+
 // 一个 (配置, 值) 组合
 struct ArscCandidate {
   uint8_t type_id = 0;
@@ -65,6 +80,43 @@ struct ArscCandidate {
   std::string value_string;     // 解析出的字符串（路径/名字）
   bool is_bag = false;          // 复杂条目（bag/map），M1 不用
 };
+
+// 一个候选对目标语言的匹配分：同语言精确地区 15 / 同语言无地区 12 / 同语言其它地区 11 /
+// 默认配置 1 / 不匹配 0。lang 为空时只认默认配置。
+inline int LocaleMatchScore(const ArscCandidate& c, const std::string& lang,
+                            const std::string& country) {
+  if (c.language.empty() && c.country.empty()) return 1;
+  if (lang.empty()) return 0;
+  if (NormalizeLocaleLanguage(c.language) != lang) return 0;
+  const std::string cc = NormalizeLocaleCountry(c.country);
+  if (cc.empty()) return 12;
+  if (!country.empty() && cc == country) return 15;
+  return 11;
+}
+
+// 按目标语言从候选里挑字符串（应用名等）：分高者胜；同分先比地区码（CN < TW，系统 zh-SG
+// 这类没有精确匹配时偏向字母序靠前的地区）再比值的字典序，保证确定性；
+// 没有任何匹配时退回默认配置，连默认配置都没有才拿一个非空候选兜底。
+inline std::string PickLocalizedString(const std::vector<ArscCandidate>& cands,
+                                       const std::string& lang, const std::string& country) {
+  const ArscCandidate* best = nullptr;
+  int best_score = -1;
+  for (const ArscCandidate& c : cands) {
+    if (c.value_string.empty()) continue;
+    const int score = LocaleMatchScore(c, lang, country);
+    bool take = score > best_score;
+    if (!take && score == best_score && best != nullptr) {
+      const std::string cc = NormalizeLocaleCountry(c.country);
+      const std::string best_cc = NormalizeLocaleCountry(best->country);
+      take = cc < best_cc || (cc == best_cc && c.value_string < best->value_string);
+    }
+    if (take) {
+      best = &c;
+      best_score = score;
+    }
+  }
+  return best == nullptr ? std::string() : best->value_string;
+}
 
 // 一个 ResTable_config 的摘要（M2 的"支持的语言/密度"用）
 struct ArscConfig {

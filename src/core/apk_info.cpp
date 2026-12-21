@@ -63,6 +63,47 @@ std::string LocaleTag(const ArscConfig& c) {
   return tag;
 }
 
+// 应用名按系统 UI 语言挑翻译；APKSX_LOCALE=zh-CN 可覆盖（测试/脚本用）。
+// BCP-47 标签拆成 arsc 的 language / COUNTRY（zh-Hans-CN → zh / CN，fil-PH → fil / PH；
+// 4 字母 script 不参与匹配）。
+void CurrentLabelLocale(std::string* lang, std::string* country) {
+  lang->clear();
+  country->clear();
+  wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+  const DWORD env_len = ::GetEnvironmentVariableW(L"APKSX_LOCALE", name, ARRAYSIZE(name));
+  if (env_len == 0 || env_len >= ARRAYSIZE(name)) {
+    const LANGID langid = ::GetUserDefaultUILanguage();
+    if (::LCIDToLocaleName(MAKELCID(langid, SORT_DEFAULT), name, ARRAYSIZE(name), 0) <= 0) {
+      return;
+    }
+  }
+  std::string tag;
+  for (const wchar_t* p = name; *p != L'\0'; ++p) {
+    if (*p >= 0x80) continue;
+    tag.push_back(*p == '_' ? '-' : static_cast<char>(*p));
+  }
+  std::vector<std::string> parts;
+  for (size_t start = 0; start < tag.size();) {
+    const size_t dash = tag.find('-', start);
+    const size_t end = dash == std::string::npos ? tag.size() : dash;
+    if (end > start) parts.push_back(tag.substr(start, end - start));
+    if (dash == std::string::npos) break;
+    start = dash + 1;
+  }
+  if (parts.empty()) return;
+  *lang = NormalizeLocaleLanguage(parts[0]);
+  if (parts.size() >= 2) {
+    const std::string& last = parts.back();
+    const bool alpha2 = last.size() == 2 && std::all_of(last.begin(), last.end(), [](unsigned char c) {
+      return std::isalpha(c) != 0;
+    });
+    const bool digits3 = last.size() == 3 && std::all_of(last.begin(), last.end(), [](unsigned char c) {
+      return std::isdigit(c) != 0;
+    });
+    if (alpha2 || digits3) *country = NormalizeLocaleCountry(last);
+  }
+}
+
 // 从 PNG 的 IHDR 取宽高（图标尺寸的廉价来源：不用解码整张图）
 void PngSize(const std::vector<uint8_t>& bytes, uint32_t* w, uint32_t* h) {
   if (bytes.size() < 24) return;
@@ -207,22 +248,13 @@ static bool ScanApkZip(ZipReader& zip, ApkInfo* out, Error* err) {
     }
   };
 
-  // label：清单里是资源引用时，取"默认配置"的那条字符串
+  // label：清单里是资源引用时，按系统 UI 语言挑对应翻译（没匹配再退回默认配置）
   if (out->label.empty() && have_arsc && label_res_id != kInvalidResId) {
     std::vector<ArscCandidate> cands;
     collect_candidates(label_res_id, &cands);
-    std::sort(cands.begin(), cands.end(), [](const ArscCandidate& x, const ArscCandidate& y) {
-      const bool x_def = x.language.empty() && x.country.empty();
-      const bool y_def = y.language.empty() && y.country.empty();
-      if (x_def != y_def) return x_def;
-      return x.value_string < y.value_string;
-    });
-    for (const ArscCandidate& c : cands) {
-      if (!c.value_string.empty()) {
-        out->label = c.value_string;
-        break;
-      }
-    }
+    std::string lang, country;
+    CurrentLabelLocale(&lang, &country);
+    out->label = PickLocalizedString(cands, lang, country);
   }
 
   if (have_arsc) {

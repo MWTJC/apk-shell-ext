@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/arsc.h"
 #include "core/common.h"
 #include "core/i18n.h"
 #include "core/json_lite.h"
@@ -336,6 +337,38 @@ void RunLanguageSelfTest() {
   apksx::SetUiLanguage(saved);
 }
 
+// 应用名的语言选择（core/arsc.h）：与 aapt2 的 application-label-* 语义对齐
+apksx::ArscCandidate LocaleCand(const char* lang, const char* country, const char* value) {
+  apksx::ArscCandidate c;
+  c.language = lang;
+  c.country = country;
+  c.value_string = value;
+  return c;
+}
+
+void RunLocaleSelfTest() {
+  std::printf("selftest: label locale\n");
+  const std::vector<apksx::ArscCandidate> cands = {
+      LocaleCand("", "", "WeCom"),        LocaleCand("fil", "", "Ng Com"),
+      LocaleCand("zh", "CN", "企业微信"), LocaleCand("zh", "TW", "WeCom TW"),
+      LocaleCand("in", "", "WeCom ID"),   LocaleCand("de", "", "WeCom DE"),
+  };
+  Check(apksx::PickLocalizedString(cands, "zh", "CN") == "企业微信", "zh-CN exact country");
+  Check(apksx::PickLocalizedString(cands, "zh", "SG") == "企业微信",
+        "zh-SG no exact match: same-language tie prefers CN over TW");
+  Check(apksx::PickLocalizedString(cands, "fil", "PH") == "Ng Com", "fil-PH three-letter language");
+  Check(apksx::PickLocalizedString(cands, "id", "ID") == "WeCom ID", "id matches legacy in");
+  Check(apksx::PickLocalizedString(cands, "fr", "FR") == "WeCom", "unmatched falls back to default");
+  Check(apksx::PickLocalizedString(cands, "", "") == "WeCom", "empty locale picks default");
+  const std::vector<apksx::ArscCandidate> only_lang = {
+      LocaleCand("", "", "Base"), LocaleCand("zh", "", "中文"), LocaleCand("zh", "TW", "繁體"),
+  };
+  Check(apksx::PickLocalizedString(only_lang, "zh", "CN") == "中文",
+        "language-only beats other country");
+  Check(apksx::PickLocalizedString(only_lang, "zh", "TW") == "繁體",
+        "exact country beats language-only");
+}
+
 int RunSelfTest() {
   std::printf("selftest: parse + model\n");
   // 模型里的文案全部来自 i18n：下面的断言按中文表写，所以先钉住中文
@@ -470,6 +503,7 @@ int RunSelfTest() {
 
   RunLayoutSelfTest();
   RunLanguageSelfTest();
+  RunLocaleSelfTest();
   return g_failures == 0 ? 0 : 1;
 }
 
